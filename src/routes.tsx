@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Routes, Route, Outlet, Navigate } from "react-router-dom";
 import { Role } from "./enum/role.enum";
 import RoleProtectedRoute from "./providers/RoleProtectedRoute";
+import PermissionGate from "./providers/PermissionGate";
 import MainLayout from "./layout/MainLayout";
 
 // Auth pages — small, load eagerly
@@ -34,6 +35,7 @@ const PaymentsPage      = lazy(() => import("./pages/payments"));
 const CourierPage       = lazy(() => import("./pages/courier"));
 const Admins            = lazy(() => import("./pages/people/admin"));
 const Users             = lazy(() => import("./pages/people/user"));
+const RolesPermissions  = lazy(() => import("./pages/people/roles"));
 const InvoiceView       = lazy(() => import("./pages/invoice"));
 const SocialLinks       = lazy(() => import("./pages/settings/social-links"));
 const ShopPageCMS       = lazy(() => import("./pages/settings/shop-page-cms"));
@@ -83,7 +85,8 @@ const AppRoutes = () => {
 				<Route path="/login" element={<Login />} />
 				<Route path="/forgot-password" element={<ForgotPassword />} />
 
-				<Route element={<MainLayout><Outlet /></MainLayout>}>
+				{/* PermissionGate checks each page against the admin's permissions (see config/route-access.ts) */}
+				<Route element={<MainLayout><PermissionGate><Outlet /></PermissionGate></MainLayout>}>
 					<Route
 						path="/"
 						element={
@@ -267,6 +270,11 @@ const AppRoutes = () => {
 						element={
 							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
 								<Admins />
+							</RoleProtectedRoute>} />
+					<Route path="/roles"
+						element={
+							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
+								<RolesPermissions />
 							</RoleProtectedRoute>} />
 					<Route path="/users"
 						element={

@@ -6,7 +6,12 @@ import { adminRegistrationQueryKey } from "../../../../config/query-key";
 import InputField from "../../../../components/Inputs/InputField";
 import Button from "../../../../components/buttons/ButtonStyleOne";
 import { Role } from "../../../../enum/role.enum";
-import { showSuccessToast } from "../../../../utils/toast-utils";
+import { showErrorToast } from "../../../../utils/toast-utils";
+import { useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
+import { useAccess, usePermissionCatalog } from "../../../../hooks/usePermissions";
+import { PERMISSION_QUERY_KEYS, fetchRoles, getAllPermissionKeys, isWithinGrants } from "../../../../utils/permission-utils";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 
 const initialFieldValues = {
@@ -27,13 +32,27 @@ const requiredFields = [
 ];
 
 
-const CreateAdminForm = ({ isOpen, onClose, editData, fetchData }: any) => {
+interface CreateAdminFormProps {
+    isOpen: boolean;
+    onClose: () => void;
+    editData?: unknown;
+    fetchData: () => void;
+}
+
+const CreateAdminForm = ({ isOpen, onClose, editData, fetchData }: CreateAdminFormProps) => {
     const { postMutation, handleApiMutation } = useAPI();
+    const navigate = useNavigate();
+    const queryClient = useQueryClient();
+    const { can, superAdmin: actorIsSuper } = useAccess();
     const [fieldValues, setFieldValues] = useState(initialFieldValues);
-    // @ts-ignore
+    // "none" | "super" | <role id>. The backend validates it against the creator's own access.
+    const [access, setAccess] = useState<string>("none");
+    const canReadRoles = can("role_management:read");
+    const rolesQuery = useQuery({ queryKey: PERMISSION_QUERY_KEYS.roles, queryFn: fetchRoles, enabled: isOpen && canReadRoles });
+    const { data: catalog = [] } = usePermissionCatalog();
+    const grantable = actorIsSuper ? null : new Set(getAllPermissionKeys(catalog).filter((k) => can(k)));
+    const assignableRoles = (rolesQuery.data ?? []).filter((r) => isWithinGrants(r.permissions, grantable));
     const [isLoading, setIsLoading] = useState(false);
-    // @ts-ignore
-    const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
     const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
         const { name, value } = event.target;
@@ -50,28 +69,48 @@ const CreateAdminForm = ({ isOpen, onClose, editData, fetchData }: any) => {
 
     const handleSubmitForm = async () => {
         if (!validateEmail(fieldValues.email)) {
-            showSuccessToast("Invalid email address");
+            showErrorToast("Invalid email address");
             return;
         }
         
         if (fieldValues.password !== fieldValues.confirmPassword) {
-            showSuccessToast("Passwords do not match");
+            showErrorToast("Passwords do not match");
             return;
         }
 
-        const result = await handleApiMutation({
-            mutation: postMutation,
-            url: apiConfig.auth.registrationUrl,
-            body: fieldValues,
-            invalidateQueryKey: [adminRegistrationQueryKey],
-            showSuccessMessage: true,
-            showErrorMessage: true,
-            requiredFields
-        });
-
+        let result: Awaited<ReturnType<typeof handleApiMutation>> | undefined;
+        setIsLoading(true);
+        try {
+            result = await handleApiMutation({
+                mutation: postMutation,
+                url: apiConfig.auth.registrationUrl,
+                body: {
+                    ...fieldValues,
+                    ...(access === "super" ? { superAdmin: true } : access !== "none" ? { roleId: access } : {})
+                },
+                invalidateQueryKey: [adminRegistrationQueryKey],
+                showSuccessMessage: false,
+                showErrorMessage: true,
+                requiredFields
+            });
+        } finally {
+            setIsLoading(false);
+        }
         if (result?.success) {
             onClose();
             fetchData();
+            queryClient.invalidateQueries({ queryKey: PERMISSION_QUERY_KEYS.list });
+
+            setFieldValues(initialFieldValues);
+            if (access !== "none") {
+                toast.success("Admin created with the selected access.");
+            } else if (can("role_management:update")) {
+                toast.success("Admin created with no access yet. Assign a role to grant access.");
+                navigate("/roles?tab=admins");
+            } else {
+                toast.success("Admin created with no access yet. Ask an admin with Roles & Permissions access to assign a role.", { duration: 6000 });
+            }
+            setAccess("none");
         }
     };
 
@@ -79,7 +118,7 @@ const CreateAdminForm = ({ isOpen, onClose, editData, fetchData }: any) => {
         <Modal
             isOpen={isOpen}
             onClose={onClose}
-            title={editData ? "Edit First Category" : "Create New Admin"}
+            title={editData ? "Edit Admin" : "Create New Admin"}
             footerButtons={
                 <>
                     <Button label="Cancel" onClick={onClose} color="var(--color-secondary)" hoverColor="var(--color-secondary-hover)" />
@@ -134,6 +173,24 @@ const CreateAdminForm = ({ isOpen, onClose, editData, fetchData }: any) => {
                         required
                         onChange={handleChange} />
                 </div>
+
+                {canReadRoles && (
+                    <div className="flex flex-col gap-1">
+                        <label htmlFor="new-admin-access" className="text-sm font-medium text-[var(--ui-text)]">Access</label>
+                        <select
+                            id="new-admin-access"
+                            value={access}
+                            onChange={(e) => setAccess(e.target.value)}
+                            className="px-3 py-2 text-sm bg-[var(--ui-surface-muted)] text-[var(--ui-text)] border border-[var(--ui-border)] rounded-md focus:outline-none focus:ring-1 focus:ring-[var(--primary-color)]"
+                        >
+                            <option value="none">No access (assign a role later)</option>
+                            {assignableRoles.map((r) => (
+                                <option key={r.id} value={r.id}>{r.name}</option>
+                            ))}
+                            {actorIsSuper && <option value="super">Super Admin (every permission)</option>}
+                        </select>
+                    </div>
+                )}
             </div>
         </Modal>
     );

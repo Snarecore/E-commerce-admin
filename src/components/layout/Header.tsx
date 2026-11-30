@@ -1,26 +1,25 @@
-import { useState, useEffect, useRef } from "react";
-import { RiArrowDropDownLine, RiArrowDropRightLine, RiExchangeBoxFill, RiLogoutCircleLine, RiSeoFill } from "react-icons/ri";
+import { useState, useEffect, useRef, useMemo } from "react";
+import { RiArrowDropDownLine, RiArrowDropRightLine, RiLogoutCircleLine } from "react-icons/ri";
 
-import { FiShoppingCart, FiSun, FiMoon, FiMonitor } from "react-icons/fi";
-import { TbLayoutGrid, TbListDetails, TbTablePlus } from "react-icons/tb";
+import { FiSun, FiMoon, FiMonitor } from "react-icons/fi";
 import { BsThreeDotsVertical } from "react-icons/bs";
 import { GiHamburgerMenu } from "react-icons/gi";
-import { FaFacebookMessenger, FaUser } from "react-icons/fa";
+import { FaFacebookMessenger } from "react-icons/fa";
 import userAvatar from "/images/avatar.png";
 import companyLogo from "/images/Admin-logo.png";
 import { NavLink, useNavigate } from "react-router-dom";
-import { BiCube } from "react-icons/bi";
-import { GoDotFill, GoHome } from "react-icons/go";
-import { SiPayloadcms } from "react-icons/si";
-import { MdAdminPanelSettings, MdContactPage, MdStorefront, MdOutlinePalette } from "react-icons/md";
+import { GoDotFill } from "react-icons/go";
+import { MdStorefront, MdOutlinePalette } from "react-icons/md";
 import { useSetAtom } from "jotai";
 import { logoutUserAtom } from "../../store/user-store";
 import { useAtomValue } from "jotai";
 import { userAtom } from "../../store/user-store";
-import { IoShareSocialOutline } from "react-icons/io5";
 import AdminNotificationDropdown from "./AdminNotificationDropdown";
 import { useUnreadChatCount } from "../../hooks/useUnreadChatCount";
 import { useAppearance } from "../../theme";
+import { useAccess } from "../../hooks/usePermissions";
+import { canAccessPath, filterNavigation } from "../../config/route-access";
+import { ADMIN_MENU } from "../../config/admin-menu";
 
 const MenuItem = ({
 	icon,
@@ -38,181 +37,6 @@ const MenuItem = ({
 		<span>{text}</span>
 	</div>
 );
-
-const menu = [
-	{
-		sectionName: "Main",
-		items: [
-			{
-				id: 1,
-				name: "Dashboard",
-				icon: <TbLayoutGrid />,
-				path: "/",
-				subItems: [
-					// { id: 1, name: "Admin Dashboard", path: "/admin-dashboard" },
-					// { id: 2, name: "Sales Dashboard", path: "/sales-dashboard" },
-				],
-			},
-		],
-	},
-	{
-		sectionName: "Inventory",
-		items: [
-			{
-				id: 2,
-				name: "Category",
-				icon: <TbListDetails />,
-				path: "/main-category",
-				subItems: [
-					{ id: 1, name: "Main Category", path: "/main-category" },
-					{ id: 2, name: "First Category", path: "/first-category" },
-					{ id: 3, name: "Second Category", path: "/second-category" },
-				],
-			},
-			{
-				id: 3,
-				name: "Product",
-				icon: <BiCube />,
-				path: "/products",
-				subItems: [],
-			},
-			{
-				id: 24,
-				name: "Create Product",
-				icon: <TbTablePlus />,
-				path: "/create-product",
-				subItems: [],
-			},
-		],
-	},
-	{
-		sectionName: "Order",
-		items: [
-			{
-				id: 5,
-				name: "Orders",
-				icon: <FiShoppingCart />,
-				path: "/orders",
-				subItems: [],
-			},
-		],
-	},
-	{
-		sectionName: "People",
-		items: [
-			{
-				id: 6,
-				name: "Admins",
-				icon: <MdAdminPanelSettings />,
-				path: "/admins",
-				subItems: [],
-			},
-			{
-				id: 8,
-				name: "Users",
-				icon: <FaUser />,
-				path: "/users",
-				subItems: [],
-			},
-		],
-	},
-	{
-		sectionName: "Chat",
-		items: [
-			{
-				id: 1,
-				name: "Chat",
-				icon: <FaFacebookMessenger />,
-				path: "/chat",
-				subItems: [],
-			},
-		],
-	},
-	{
-		sectionName: "Settings",
-		items: [
-			{
-				id: 9,
-				name: "Home",
-				icon: <GoHome />,
-				path: "/hero-slider",
-				subItems: [
-					{ id: 1, name: "Hero Slider", path: "/hero-slider" },
-					{ id: 2, name: "Promotions", path: "/promotion" },
-					{ id: 3, name: "Page CMS", path: "/home-page-cms" },
-				],
-			},
-			{
-				id: 10,
-				name: "Contact",
-				icon: <MdContactPage />,
-				path: "/contact-message",
-				subItems: [
-					{ id: 1, name: "Contact Message", path: "/contact-message" },
-					{ id: 2, name: "Contact Page CMS", path: "/contact-page-cms" },
-				],
-			},
-			{
-				id: 11,
-				name: "Policy",
-				icon: <RiExchangeBoxFill />,
-				path: "/exchange-policy",
-				subItems: [
-					{ id: 1, name: "Exchange & Return", path: "/exchange-policy" },
-					{ id: 2, name: "Privacy", path: "/privacy-policy" },
-					{ id: 2, name: "Terms & Conditions", path: "/terms-conditions" },
-				],
-			},
-			{
-				id: 12,
-				name: "Header Footer CMS",
-				icon: <SiPayloadcms />,
-				path: "/header-footer-cms",
-				subItems: [],
-			},
-			{
-				id: 13,
-				name: "Shop Page CMS",
-				icon: <MdStorefront />,
-				path: "/shop-page-cms",
-				subItems: [],
-			},
-			{
-				id: 14,
-				name: "Social Links",
-				icon: <IoShareSocialOutline />,
-				path: "/social-link",
-				subItems: [],
-			},
-			{
-				id: 100,
-				name: "Appearance",
-				icon: <MdOutlinePalette />,
-				path: "/appearance",
-				subItems: [],
-			},
-			{
-				id: 101,
-				name: "Frontend Appearance",
-				icon: <MdStorefront />,
-				path: "/frontend-appearance",
-				subItems: [],
-			},
-		],
-	},
-	{
-		sectionName: "SEO",
-		items: [
-			{
-				id: 1,
-				name: "Page Meta",
-				icon: <RiSeoFill />,
-				path: "/page-meta",
-				subItems: [],
-			},
-		],
-	},
-];
 
 const Header = () => {
 	const [showSidebar, setShowSidebar] = useState(false);
@@ -246,6 +70,12 @@ const Header = () => {
 	const { resolved, setOverrides } = useAppearance();
 	const isCollapsed = resolved.sidebarCollapse === 'collapsed';
 	const isStaticHeader = resolved.headerStyle === 'static';
+
+	const { loaded: accessLoaded, can, superAdmin } = useAccess();
+	const menu = useMemo(
+		() => (accessLoaded ? filterNavigation(ADMIN_MENU, (path) => canAccessPath(path, can, superAdmin)) : []),
+		[accessLoaded, can, superAdmin],
+	);
 
 	const handleLogout = () => {
 		setLogout(() => navigate("/login"));
