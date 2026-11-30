@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { useAPI } from "../../../hooks/useApi";
 import apiConfig from "../../../config/api.json";
-import { getStoredToken } from "../../../utils/auth-storage";
+import { getBlob, getErrorMessage } from "../../../services/api-service";
+import { showErrorToast } from "../../../utils/toast-utils";
 import ProfitFilterHeader from "./components/ProfitFilterHeader";
 import ProfitOverviewCards from "./components/ProfitOverviewCards";
 import ProfitTrendChart from "./components/ProfitTrendChart";
@@ -220,20 +221,7 @@ export default function ProfitReportPage() {
     setIsExporting(true);
     try {
       const q = buildQueryParams();
-      const token = getStoredToken();
-
-      const exportUrl = `${import.meta.env.VITE_API_URL || ""}/${apiConfig.reports.profitExportUrl}?${q}`;
-
-      const res = await fetch(exportUrl, {
-        credentials: "include",
-        headers: {
-          Authorization: token ? `Bearer ${token}` : "",
-        },
-      });
-
-      if (!res.ok) throw new Error("CSV Export request failed");
-
-      const blob = await res.blob();
+      const blob = await getBlob(`${apiConfig.reports.profitExportUrl}?${q}`);
       const downloadUrl = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = downloadUrl;
@@ -243,7 +231,7 @@ export default function ProfitReportPage() {
       link.parentNode?.removeChild(link);
     } catch (err) {
       console.error("Export CSV failed:", err);
-      alert("Failed to export CSV report. Please check server connection.");
+      showErrorToast(getErrorMessage(err, "Failed to export CSV report."));
     } finally {
       setIsExporting(false);
     }

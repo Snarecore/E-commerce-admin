@@ -1,7 +1,7 @@
+import { useEffect } from "react";
 import { useMutation, UseMutationResult, useQuery, useQueryClient } from "@tanstack/react-query";
-import { deleteData, getData, patchData, postData, putData, postFormData, patchFormData } from "../services/api-service";
+import { deleteData, getData, patchData, postData, putData, postFormData, patchFormData, getErrorMessage, isApiError } from "../services/api-service";
 import { showErrorToast, showSuccessToast } from "../utils/toast-utils";
-import { getStoredToken } from "../utils/auth-storage";
 
 interface ApiResponse<T> {
     data: T;
@@ -74,6 +74,10 @@ const isSuccessfulResponse = <T extends { statusCode: number }>(response: T): bo
 };
 
 const handleErrorMessage = (error: unknown) => {
+    if (error instanceof Error) {
+        showErrorToast(getErrorMessage(error));
+        return;
+    }
     if (error && typeof error === 'object') {
         const errorObj = error as { 
             response?: { data?: { message?: string | string[] } }; 
@@ -82,20 +86,17 @@ const handleErrorMessage = (error: unknown) => {
         };
         const errorMessage = errorObj.response?.data?.message || errorObj.data?.message || errorObj.message;
         if (errorMessage) {
-            Array.isArray(errorMessage) ? errorMessage.forEach(showErrorToast) : showErrorToast(errorMessage);
+            Array.isArray(errorMessage) ? errorMessage.forEach((m) => showErrorToast(m)) : showErrorToast(errorMessage);
         }
     }
 };
 
 export const useAPI = () => {
-    const getToken = () => {
-        return getStoredToken();
-    };
     const queryClient = useQueryClient();
 
     const fetchData = async ({ apiUrl }: FetchDataProps) => {
         try {
-            const response = await getData({ url: apiUrl, token: getToken() }) as any;
+            const response = await getData({ url: apiUrl }) as any;
             if (response && !response.error) {
                 if (response.statusCode === 200 || response.statusCode === 201) {
                     return response.data !== undefined ? response.data : response;
@@ -108,28 +109,25 @@ export const useAPI = () => {
                 showErrorToast(response.message);
             }
         } catch (e: any) {
-            showErrorToast(e?.response?.data?.message || e?.data?.message || e?.message || "Failed to fetch data");
+            showErrorToast(getErrorMessage(e, "Failed to fetch data"));
         }
     };
 
     const deleteMutation = useMutation({
-        mutationFn: ({ url }: MutationProps) => deleteData({ url, token: getToken() })
+        mutationFn: ({ url }: MutationProps) => deleteData({ url })
     });
 
-    // const postMutation = useMutation({
-    //     mutationFn: ({ url, body }: MutationProps) => postData({ url, body: (body as Record<string, unknown>), token: getToken() })
-    // });
 
     const postMutation = useMutation<unknown, ErrorResponse, { url: string; body: Record<string, unknown> }>({
-        mutationFn: ({ url, body }) => postData({ url, body, token: getToken() })
+        mutationFn: ({ url, body }) => postData({ url, body })
     });
 
     const patchMutation = useMutation({
-        mutationFn: ({ url, body }: MutationProps) => patchData({ url, body: (body as Record<string, unknown>), token: getToken() })
+        mutationFn: ({ url, body }: MutationProps) => patchData({ url, body: (body as Record<string, unknown>) })
     });
 
     const putMutation = useMutation({
-        mutationFn: ({ url, body }: MutationProps) => putData({ url, body: (body as Record<string, unknown>), token: getToken() })
+        mutationFn: ({ url, body }: MutationProps) => putData({ url, body: (body as Record<string, unknown>) })
     });
 
     const postFormMutation = useMutation({
@@ -159,7 +157,7 @@ export const useAPI = () => {
                 }
             }
 
-            return postFormData({ url, token: getToken(), body: formData });
+            return postFormData({ url, body: formData });
         }
     });
 
@@ -190,7 +188,7 @@ export const useAPI = () => {
                     formData.append(key, value as any);
                 }
             }
-            return patchFormData({ url, token: getToken(), body: formData }); 
+            return patchFormData({ url, body: formData });
         }
     });
 
@@ -212,9 +210,9 @@ export const useAPI = () => {
             isLoading,
             isFetching,
             ...queryProps
-        } = useQuery<PaginateApiResponse<T> | ErrorResponse, Error, PaginateApiResponse<T>>({
+        } = useQuery<PaginateApiResponse<T>, Error>({
             queryKey,
-            queryFn: () => getData({ url, token: getToken() }),
+            queryFn: () => getData<PaginateApiResponse<T>>({ url }),
             refetchOnWindowFocus,
             refetchOnMount,
             staleTime,
@@ -227,21 +225,27 @@ export const useAPI = () => {
         let totalItems = 0;
         let pageCount = 1;
 
-        if (response?.statusCode === 200 && response?.data) {
-            const { data: apiData, total, pageCount: apiPageCount } = response?.data;
+        // Report a failed load once per error, not on every render. A fixed toast id keeps
+        // several tables failing together (e.g. a missing permission) down to one toast.
+        useEffect(() => {
+            if (!error) return;
+            if (showToast) {
+                showErrorToast(getErrorMessage(error), isApiError(error) && error.isForbidden ? "permission-denied" : undefined);
+            } else {
+                console.error(error.message);
+            }
+        }, [error, showToast]);
+
+        if (!error && response?.statusCode === 200 && response?.data) {
+            const { data: apiData, total, pageCount: apiPageCount } = response.data;
             data = apiData as T[];
             totalItems = total ?? 0;
             pageCount = apiPageCount ?? 1;
-        } else if (error) {
-            const errorMessage = error?.message;
-            if (showToast) {
-                showErrorToast(errorMessage);
-            } else {
-                console.error(errorMessage);
-            }
         }
 
-        return { data, totalItems, pageCount, response: response?.data, isLoading, isFetching, ...queryProps };
+        const isForbidden = isApiError(error) && error.isForbidden;
+
+        return { data, totalItems, pageCount, response: response?.data, isLoading, isFetching, error, isForbidden, ...queryProps };
     };
 
     const validateFormData = ({
@@ -285,10 +289,11 @@ export const useAPI = () => {
                         });
                     }
                     return { success: true, data: response };
-                } else if (response?.message && showErrorMessage) {
-                    handleErrorMessage(response);
                 }
+                if (response?.message && showErrorMessage) handleErrorMessage(response);
+                return { success: false, error: response };
             }
+            return { success: false, error: new Error("Validation failed") };
         } catch (e: any) {
             if (showErrorMessage) handleErrorMessage(e);
             return { success: false, error: e };
