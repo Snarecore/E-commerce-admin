@@ -5,6 +5,20 @@ import { userAtom } from "../store/user-store";
 import { useQueryClient } from "@tanstack/react-query";
 import { SocketCommand } from "../types/socket.types";
 import { getSocketUrl } from "../config/env";
+import { getData } from "../services/api-service";
+
+// The admin session cookie lives on the panel's origin and may not reach the socket host, so the
+// cookie-authenticated API issues a short-lived socket-only token for each (re)connection.
+const fetchSocketToken = async (): Promise<string | undefined> => {
+    try {
+        const res = await getData<{ data?: { token?: string } }>({ url: "auth/socket-token" });
+        return res?.data?.token || undefined;
+    } catch {
+        return undefined;
+    }
+};
+
+let warnedNoSocketHost = false;
 
 interface SocketContextType {
     socket: Socket | null;
@@ -40,7 +54,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     activeConvoRef.current = activeConversationId;
 
     useEffect(() => {
-        if (!user || (!user.id && !user.token)) {
+        if (!user || !user.id) {
             if (socketRef.current) {
                 socketRef.current.disconnect();
                 socketRef.current = null;
@@ -50,16 +64,27 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
 
         const socketUrl = getSocketUrl();
+        if (!socketUrl) {
+            if (!warnedNoSocketHost) {
+                warnedNoSocketHost = true;
+                console.warn("[Socket] VITE_SOCKET_URL is not set; real-time updates are off.");
+            }
+            return;
+        }
         const socket = io(socketUrl, {
             withCredentials: true,
             transports: ["websocket", "polling"],
             autoConnect: true,
             reconnection: true,
+            // Exponential backoff with jitter, capped at 30s, so an outage is not hammered
             reconnectionAttempts: Infinity,
             reconnectionDelay: 1000,
-            reconnectionDelayMax: 5000,
-            auth: {
-                token: user.token || undefined
+            reconnectionDelayMax: 30_000,
+            randomizationFactor: 0.5,
+            // Called on every (re)connect: a fresh socket token, plus the admin scope for the
+            // same-origin cookie fallback when the token request fails
+            auth: (cb) => {
+                void fetchSocketToken().then((token) => cb(token ? { token, scope: "admin" } : { scope: "admin" }));
             }
         });
 
@@ -91,7 +116,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             socketRef.current = null;
             setIsConnected(false);
         };
-    }, [user?.id, user?.token, queryClient]);
+    }, [user?.id, queryClient]);
 
     const joinConversation = (conversationId: string) => {
         if (!conversationId) return;
