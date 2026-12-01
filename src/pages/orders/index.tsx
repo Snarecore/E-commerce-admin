@@ -18,6 +18,8 @@ const ORDER_TABS = [
     { key: "review", label: "Needs Review ⚠️" },
     { key: "Failed", label: "Failed" },
     { key: "abandoned", label: "Abandoned" },
+    // Finished orders an admin archived; the server hides them from every other tab.
+    { key: "archived", label: "Archived" },
 ];
 
 const Orders = () => {
@@ -61,7 +63,7 @@ const Orders = () => {
     const handleTabChange = (tabKey: string) => {
         setActiveTab(tabKey);
         setCurrentPageNumber(1);
-        if (tabKey === "all") {
+        if (tabKey === "all" || tabKey === "archived") {
             setSelectedFilters((prev) => ({ ...prev, status: null, paymentStatus: null }));
         } else if (tabKey === "review") {
             setSelectedFilters((prev) => ({
@@ -107,6 +109,9 @@ const Orders = () => {
         }
         if (selectedFilters.endDate?.value) {
             params.append("endDate", new Date(selectedFilters.endDate.value.setHours(23, 59, 59, 999)).toISOString());
+        }
+        if (activeTab === "archived") {
+            params.append("archived", "only");
         }
         if (urlOrderId) {
             params.append("orderId", urlOrderId);

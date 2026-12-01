@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { FiArrowLeft, FiMessageSquare, FiPrinter, FiShield, FiTrash2, FiCopy, FiAlertTriangle, FiCreditCard, FiRotateCcw, FiRepeat, FiLock } from "react-icons/fi";
+import { FiArrowLeft, FiMessageSquare, FiPrinter, FiShield, FiCopy, FiXCircle, FiArchive, FiAlertTriangle, FiCreditCard, FiRotateCcw, FiRepeat, FiLock } from "react-icons/fi";
 import toast from "react-hot-toast";
-import DeleteModal from "../../../components/modals/DeleteModal";
+import OrderLifecycleModal from "./OrderLifecycleModal";
+import { OrderLifecycleAction, canArchiveOrder, canCancelOrder, isArchived } from "../utils/order-lifecycle";
 import { useAPI } from "../../../hooks/useApi";
 import apiConfig from "../../../config/api.json";
 import { formatDate } from "../../../utils/date-utils";
 import { getDisplayCustomerName, getDisplayCustomerContact } from "../../../utils/order-utils";
 import { saveBlacklistItem } from "../../../utils/blacklist-storage";
+import { getErrorMessage } from "../../../services/api-service";
 import { IBlacklistItem } from "../../settings/blacklist/BlacklistPage";
 import PageHeader from "../../../components/cards/PageHeader";
 import OrderStatusStepper from "./OrderStatusStepper";
@@ -21,12 +23,13 @@ const OrderDetail = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const { id } = useParams<{ id: string }>();
-    const { fetchData, handleApiMutation, postMutation, patchMutation, handleDeleteAPI } = useAPI();
+    const { fetchData, handleApiMutation, postMutation, patchMutation } = useAPI();
 
     const [order, setOrder] = useState<any>(location.state?.orderData || null);
     const [isLoading, setIsLoading] = useState(!location.state?.orderData);
     const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
-    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+    // Orders are never deleted: open orders are cancelled, finished ones archived.
+    const [lifecycleAction, setLifecycleAction] = useState<OrderLifecycleAction | null>(null);
     const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
     const [exchangeItem, setExchangeItem] = useState<any | null>(null);
 
@@ -42,16 +45,6 @@ const OrderDetail = () => {
         }
     };
 
-    const handleDeleteOrder = async () => {
-        if (!order?.id) return;
-        const apiResponse = await handleDeleteAPI({
-            url: `${apiConfig.order.orderListUrl}/${order.id}`,
-            showSuccessMessage: true,
-        });
-        if (apiResponse) {
-            navigate("/orders");
-        }
-    };
     const [selectedStatus, setSelectedStatus] = useState<string>("");
 
     const copyToClipboard = (text: string, label: string) => {
@@ -180,7 +173,12 @@ const OrderDetail = () => {
             status: 'ACTIVE',
         };
 
-        await saveBlacklistItem(newItem);
+        try {
+            await saveBlacklistItem(newItem);
+        } catch (e) {
+            toast.error(getErrorMessage(e, "Could not add the customer to the blacklist."));
+            return;
+        }
         toast.success(`Customer "${name}" (${phone || 'Target'}) added to Blacklist successfully!`);
 
         setOrder({
@@ -317,14 +315,37 @@ const OrderDetail = () => {
                     headerTitle="Order Detail"
                     headerDescription={`Viewing order #${order.orderId}`}
                 />
-                <div className="flex items-center gap-2">
-                    <button
-                        onClick={() => setIsDeleteModalOpen(true)}
-                        className="flex items-center gap-2 text-sm text-red-600 hover:text-red-700 bg-red-50 border border-red-200 hover:border-red-300 px-4 py-2 rounded-lg transition-all cursor-pointer font-medium"
-                    >
-                        <FiTrash2 className="w-4 h-4 text-red-600" />
-                        Delete Order
-                    </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                    {isArchived(order) && (
+                        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-gray-100 text-gray-700 border border-gray-200">Archived</span>
+                    )}
+                    {canCancelOrder(order) && (
+                        <button
+                            onClick={() => setLifecycleAction("cancel")}
+                            className="flex items-center gap-2 text-sm text-red-600 hover:text-red-700 bg-red-50 border border-red-200 hover:border-red-300 px-4 py-2 rounded-lg transition-all cursor-pointer font-medium"
+                        >
+                            <FiXCircle className="w-4 h-4 text-red-600" />
+                            Cancel Order
+                        </button>
+                    )}
+                    {canArchiveOrder(order) && (
+                        <button
+                            onClick={() => setLifecycleAction("archive")}
+                            className="flex items-center gap-2 text-sm text-gray-700 hover:text-orange-500 border border-gray-300 hover:border-orange-400 px-4 py-2 rounded-lg transition-all cursor-pointer font-medium"
+                        >
+                            <FiArchive className="w-4 h-4" />
+                            Archive
+                        </button>
+                    )}
+                    {isArchived(order) && (
+                        <button
+                            onClick={() => setLifecycleAction("unarchive")}
+                            className="flex items-center gap-2 text-sm text-gray-700 hover:text-orange-500 border border-gray-300 hover:border-orange-400 px-4 py-2 rounded-lg transition-all cursor-pointer font-medium"
+                        >
+                            <FiRotateCcw className="w-4 h-4" />
+                            Unarchive
+                        </button>
+                    )}
                     <button
                         onClick={() => navigate(-1)}
                         className="flex items-center gap-2 text-sm text-gray-600 hover:text-orange-500 border border-gray-300 hover:border-orange-400 px-4 py-2 rounded-lg transition-all cursor-pointer"
@@ -935,13 +956,15 @@ const OrderDetail = () => {
                                 Process Return (RMA)
                             </button>
                         )}
-                        <button
-                            onClick={() => setIsDeleteModalOpen(true)}
-                            className="w-full flex items-center justify-center gap-2 bg-red-50 border border-red-200 hover:bg-red-100 text-red-600 text-sm font-semibold py-2.5 rounded-lg transition-all cursor-pointer"
-                        >
-                            <FiTrash2 className="w-4 h-4 text-red-600" />
-                            Delete Order
-                        </button>
+                        {canCancelOrder(order) && (
+                            <button
+                                onClick={() => setLifecycleAction("cancel")}
+                                className="w-full flex items-center justify-center gap-2 bg-red-50 border border-red-200 hover:bg-red-100 text-red-600 text-sm font-semibold py-2.5 rounded-lg transition-all cursor-pointer"
+                            >
+                                <FiXCircle className="w-4 h-4 text-red-600" />
+                                Cancel Order
+                            </button>
+                        )}
                     </div>
                 </div>
             </div>
@@ -1087,16 +1110,13 @@ const OrderDetail = () => {
                     </div>
                 </div>
             )}
-            {/* Delete Order Confirmation Modal */}
-            {isDeleteModalOpen && (
-                <DeleteModal
-                    isOpen={isDeleteModalOpen}
-                    title="Delete Order"
-                    message={`Are you sure you want to delete order #${order.orderId || order.id}? This action cannot be undone.`}
-                    onClose={() => setIsDeleteModalOpen(false)}
-                    onDelete={handleDeleteOrder}
-                />
-            )}
+            {/* Cancel / Archive / Unarchive confirmation */}
+            <OrderLifecycleModal
+                action={lifecycleAction}
+                order={order}
+                onClose={() => setLifecycleAction(null)}
+                onDone={() => refetchOrder()}
+            />
             {/* Process Return RMA Modal */}
             {isReturnModalOpen && (
                 <ProcessReturnModal

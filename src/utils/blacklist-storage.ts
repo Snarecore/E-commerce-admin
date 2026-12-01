@@ -9,18 +9,21 @@ export function getBlacklistItems(): IBlacklistItem[] {
   return memoryBlacklist;
 }
 
+/**
+ * Saves a blacklist entry on the server. Throws when the server refuses or is unreachable: the
+ * caller shows the error. Nothing is kept locally on failure, so the panel never shows an entry
+ * the server does not enforce.
+ */
 export async function saveBlacklistItem(newItem: Partial<IBlacklistItem>): Promise<IBlacklistItem[]> {
-  try {
-    const res: any = await postData({
-      url: apiConfig.site.blacklistUrl,
-      body: newItem as unknown as Record<string, unknown>,
-    });
-    const saved = res?.data || res || newItem;
-    memoryBlacklist = [saved, ...memoryBlacklist.filter((i) => i.id !== saved.id)];
-  } catch (e) {
-    console.error('Failed to save blacklist item to backend API:', e);
-    memoryBlacklist = [newItem as IBlacklistItem, ...memoryBlacklist];
+  const res: any = await postData({
+    url: apiConfig.site.blacklistUrl,
+    body: newItem as unknown as Record<string, unknown>,
+  });
+  const saved = res?.data;
+  if (!saved?.id) {
+    throw new Error('The server did not confirm the blacklist entry. Please refresh and check before retrying.');
   }
+  memoryBlacklist = [saved, ...memoryBlacklist.filter((i) => i.id !== saved.id)];
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event('blacklist_updated'));
@@ -28,15 +31,12 @@ export async function saveBlacklistItem(newItem: Partial<IBlacklistItem>): Promi
   return memoryBlacklist;
 }
 
+/** Revokes an entry on the server; throws on failure (the local list is only changed on success). */
 export async function revokeBlacklistItem(id: string): Promise<IBlacklistItem[]> {
-  try {
-    await patchData({
-      url: `${apiConfig.site.blacklistUrl}/${id}`,
-      body: { status: 'REVOKED' } as Record<string, unknown>,
-    });
-  } catch (e) {
-    console.error('Failed to revoke blacklist item on backend API:', e);
-  }
+  await patchData({
+    url: `${apiConfig.site.blacklistUrl}/${id}`,
+    body: { status: 'REVOKED' } as Record<string, unknown>,
+  });
 
   memoryBlacklist = memoryBlacklist.map((item) =>
     item.id === id ? { ...item, status: 'REVOKED' as const } : item

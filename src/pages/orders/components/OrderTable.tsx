@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { FiEye, FiMessageSquare, FiShield, FiTrash2, FiPackage } from "react-icons/fi";
+import { FiEye, FiMessageSquare, FiShield, FiPackage, FiXCircle, FiArchive, FiRotateCcw } from "react-icons/fi";
 import toast from "react-hot-toast";
 import { useAPI } from "../../../hooks/useApi";
 import apiConfig from "../../../config/api.json";
 import TableSkeleton from "../../../components/skeleton/TableSkeleton";
 import EmptyState from "../../../components/empty-state/EmptyState";
-import DeleteModal from "../../../components/modals/DeleteModal";
+import OrderLifecycleModal from "./OrderLifecycleModal";
+import { OrderLifecycleAction, canArchiveOrder, canCancelOrder, isArchived } from "../utils/order-lifecycle";
 import Pagination from "../../../components/pagination";
 import { useNavigate } from "react-router-dom";
 import { formatPrettyDateWithTime } from "../../../utils/date-utils";
 import { getDisplayCustomerName, getDisplayCustomerContact, getDisplayCustomerPhone } from "../../../utils/order-utils";
 import { saveBlacklistItem } from "../../../utils/blacklist-storage";
+import { getErrorMessage } from "../../../services/api-service";
 import { IBlacklistItem } from "../../settings/blacklist/BlacklistPage";
 import DateRangePicker from "../../../components/cards/welcomeCard/DateRangePicker";
 import DropdownFilter from "../../../components/table-components/DropdownFilter";
@@ -47,6 +49,7 @@ interface OrdersDataProps {
     user?: OrderUser;
     orderSummaries?: OrderSummaryItem[];
     items?: any[];
+    archivedAt?: string | null;
 }
 
 interface OrderTableProps {
@@ -127,8 +130,7 @@ const OrderTable = ({
     setSearchQuery,
 }: OrderTableProps) => {
     const navigate = useNavigate();
-    const { handleDeleteAPI, fetchData } = useAPI();
-    const apiUrl = apiConfig.order.orderListUrl;
+    const { fetchData } = useAPI();
 
     const tableHeaders = [
         { key: "image", label: "Item" },
@@ -144,8 +146,8 @@ const OrderTable = ({
         { key: "action", label: "Action" },
     ];
 
-    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-    const [selectedOrderData, setSelectedOrderData] = useState<OrdersDataProps | null>(null);
+    // Orders are never deleted: open orders are cancelled (stock + coupon released), finished ones archived.
+    const [lifecycle, setLifecycle] = useState<{ action: OrderLifecycleAction; order: OrdersDataProps } | null>(null);
 
     // Block Customer Modal State
     const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
@@ -179,21 +181,16 @@ const OrderTable = ({
             status: 'ACTIVE',
         };
 
-        await saveBlacklistItem(newItem);
+        try {
+            await saveBlacklistItem(newItem);
+        } catch (e) {
+            toast.error(getErrorMessage(e, "Could not add the customer to the blacklist."));
+            return;
+        }
         toast.success(`Customer "${name}" (${phone || 'Target'}) added to Blacklist successfully!`);
         setIsBlockModalOpen(false);
         setSelectedBlockOrder(null);
         fetchOrderList();
-    };
-
-    const handleOpenDeleteModal = (data: OrdersDataProps) => {
-        setSelectedOrderData(data);
-        setIsDeleteModalOpen(true);
-    };
-
-    const closeDeleteModal = () => {
-        setIsDeleteModalOpen(false);
-        setSelectedOrderData(null);
     };
 
     const handleViewDetail = (data: OrdersDataProps) => {
@@ -207,18 +204,6 @@ const OrderTable = ({
                 prefillMessage: `Hi, regarding your order #${data.orderId}...`,
             },
         });
-    };
-
-    const handleDelete = async () => {
-        if (!selectedOrderData) return;
-        const apiResponse = await handleDeleteAPI({
-            url: `${apiUrl}/${selectedOrderData.id}`,
-            showSuccessMessage: true,
-        });
-        if (apiResponse) {
-            fetchOrderList();
-            closeDeleteModal();
-        }
     };
 
     // Dropdown filter options
@@ -552,14 +537,35 @@ const OrderTable = ({
                                             >
                                                 <FiShield className="w-3.5 h-3.5" />
                                             </button>
-                                            {/* Delete Order */}
-                                            <button
-                                                onClick={() => handleOpenDeleteModal(data)}
-                                                title="Delete Order"
-                                                className="inline-flex items-center justify-center border border-red-500/30 text-red-400 hover:text-red-300 hover:border-red-500 hover:bg-red-500/10 cursor-pointer p-1.5 rounded-md transition duration-200"
-                                            >
-                                                <FiTrash2 className="w-3.5 h-3.5" />
-                                            </button>
+                                            {/* Cancel (open orders) */}
+                                            {canCancelOrder(data) && (
+                                                <button
+                                                    onClick={() => setLifecycle({ action: "cancel", order: data })}
+                                                    title="Cancel Order (stock and coupon are released)"
+                                                    className="inline-flex items-center justify-center border border-red-500/30 text-red-400 hover:text-red-300 hover:border-red-500 hover:bg-red-500/10 cursor-pointer p-1.5 rounded-md transition duration-200"
+                                                >
+                                                    <FiXCircle className="w-3.5 h-3.5" />
+                                                </button>
+                                            )}
+                                            {/* Archive (finished orders) */}
+                                            {canArchiveOrder(data) && (
+                                                <button
+                                                    onClick={() => setLifecycle({ action: "archive", order: data })}
+                                                    title="Archive Order (hide from list)"
+                                                    className="inline-flex items-center justify-center border border-[var(--ui-border)] text-[var(--ui-text-muted)] hover:text-[var(--primary-color)] hover:border-[var(--primary-color)] hover:bg-[var(--ui-surface-muted)] cursor-pointer p-1.5 rounded-md transition duration-200"
+                                                >
+                                                    <FiArchive className="w-3.5 h-3.5" />
+                                                </button>
+                                            )}
+                                            {isArchived(data) && (
+                                                <button
+                                                    onClick={() => setLifecycle({ action: "unarchive", order: data })}
+                                                    title="Unarchive Order"
+                                                    className="inline-flex items-center justify-center border border-[var(--ui-border)] text-[var(--ui-text-muted)] hover:text-[var(--primary-color)] hover:border-[var(--primary-color)] hover:bg-[var(--ui-surface-muted)] cursor-pointer p-1.5 rounded-md transition duration-200"
+                                                >
+                                                    <FiRotateCcw className="w-3.5 h-3.5" />
+                                                </button>
+                                            )}
                                         </div>
                                     </td>
                                 </tr>
@@ -578,15 +584,12 @@ const OrderTable = ({
                 </table>
             </div>
 
-            {selectedOrderData && (
-                <DeleteModal
-                    isOpen={isDeleteModalOpen}
-                    title="Delete Order"
-                    message={`Are you sure you want to delete?`}
-                    onClose={closeDeleteModal}
-                    onDelete={handleDelete}
-                />
-            )}
+            <OrderLifecycleModal
+                action={lifecycle?.action ?? null}
+                order={lifecycle?.order ?? null}
+                onClose={() => setLifecycle(null)}
+                onDone={() => fetchOrderList()}
+            />
 
             {pageCount > 1 && (
                 <div className="flex justify-end">

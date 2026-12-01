@@ -2,7 +2,7 @@ import { ChangeEvent, useState, useEffect } from "react";
 import SelectInput from "../../../components/Inputs/SelectField";
 import { RiArrowDropDownLine } from "react-icons/ri";
 import TextEditor from "../../../components/Editor/TextEditor";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { IoMdAddCircleOutline, IoMdRemoveCircleOutline } from "react-icons/io";
 import { useAPI } from "../../../hooks/useApi";
 import { productQueryKey, productUniqueCodeQueryKey } from "../../../config/query-key";
@@ -72,6 +72,11 @@ const ProductCreation = () => {
     const location = useLocation();
     const navigate = useNavigate();
     const editData = location.state?.editData;
+    // Editing never changes stock: the numbers on this form go stale as soon as anything sells.
+    // Stock is changed only through Stock Adjustment, which writes a ledger entry.
+    const isEdit = Boolean(editData);
+    const storedSizeStock: Record<string, number> =
+        editData?.sizeStock && typeof editData.sizeStock === "object" ? editData.sizeStock : {};
     const [isLoading, setIsLoading] = useState(false);
     const [status, setStatus] = useState<boolean>(true);
     const [description, setDescription] = useState("");
@@ -487,6 +492,12 @@ const ProductCreation = () => {
             sizeStockObj[s] = sizeStockState[s] !== undefined ? Number(sizeStockState[s]) : 0;
         });
         const calculatedTotalQty = Object.values(sizeStockObj).reduce((sum, val) => sum + (Number(val) || 0), 0);
+        if (isEdit) {
+            // Only the set of sizes may change. Existing sizes keep their stored stock; new sizes start at 0.
+            selectedSizes.forEach((s) => {
+                sizeStockObj[s] = Number(storedSizeStock[s]) || 0;
+            });
+        }
 
         const payload: Record<string, any> = {
             ...fieldValues,
@@ -513,6 +524,9 @@ const ProductCreation = () => {
             quantityAlert: fieldValues.quantityAlert !== "" ? Number(fieldValues.quantityAlert) : 5,
             status: status
         };
+        if (isEdit) {
+            delete payload.quantity;
+        }
 
         if (fieldValues.cost !== "" && fieldValues.cost !== null && fieldValues.cost !== undefined) {
             payload.cost = Number(fieldValues.cost);
@@ -623,7 +637,24 @@ const ProductCreation = () => {
                                 </div>
 
                                 <div>
-                                    <InputField label="Quantity (Stock)" type="number" name="quantity" required value={fieldValues.quantity} onChange={handleChange} />
+                                    <InputField
+                                        label="Quantity (Stock)"
+                                        type="number"
+                                        name="quantity"
+                                        required={!isEdit}
+                                        disabled={isEdit}
+                                        value={fieldValues.quantity}
+                                        onChange={handleChange}
+                                    />
+                                    {isEdit && (
+                                        <p className="mt-1 text-[11px] text-[var(--ui-text-muted)]">
+                                            Stock can't be edited here. Use{" "}
+                                            <Link to="/stock-adjustments" className="font-semibold text-[var(--primary-color)] underline">
+                                                Stock Adjustment
+                                            </Link>{" "}
+                                            (স্টক বদলাতে Stock Adjustment ব্যবহার করুন)।
+                                        </p>
+                                    )}
                                 </div>
 
                                 <div>
@@ -717,16 +748,26 @@ const ProductCreation = () => {
 
                                 <div className="col-span-1 md:col-span-2 lg:col-span-3">
                                      <p className="text-sm font-medium text-[var(--ui-text)] w-full mb-1">Available Sizes & Stock Quantities</p>
+                                     {isEdit && (
+                                         <p className="text-[11px] text-[var(--ui-text-muted)] mb-1">
+                                             You can add or remove sizes here. A new size starts at 0; change stock with Stock Adjustment.
+                                         </p>
+                                     )}
                                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 mt-1.5">
                                          {["S", "M", "L", "XL", "XXL"].map((size) => {
                                              const isChecked = selectedSizes.includes(size);
                                              const qty = sizeStockState[size] ?? 0;
+                                             const storedQty = Number(storedSizeStock[size]) || 0;
+                                             // A size that still holds stock can't be removed (the server refuses it too).
+                                             const lockedOn = isEdit && isChecked && storedQty > 0;
                                              return (
                                                  <div key={size} className={`p-2.5 border rounded-xl flex flex-col gap-1.5 transition ${isChecked ? "border-[var(--primary-color)] bg-[var(--primary-color-light)] shadow-xs" : "border-[var(--ui-border)] bg-[var(--ui-surface-muted)] opacity-60"}`}>
                                                      <label className="flex items-center gap-2 cursor-pointer select-none font-bold text-sm text-[var(--ui-text)]">
                                                          <input
                                                              type="checkbox"
                                                              checked={isChecked}
+                                                             disabled={lockedOn}
+                                                             title={lockedOn ? "This size still has stock. Adjust it to 0 before removing the size." : undefined}
                                                              onChange={() => {
                                                                  if (isChecked) {
                                                                      setSelectedSizes(selectedSizes.filter((s) => s !== size));
@@ -738,7 +779,15 @@ const ProductCreation = () => {
                                                          />
                                                          Size {size}
                                                      </label>
-                                                     {isChecked && (
+                                                     {isChecked && isEdit && (
+                                                         <div className="flex flex-col">
+                                                             <span className="text-[11px] text-[var(--ui-text-muted)] font-medium mb-0.5">Stock:</span>
+                                                             <span className="px-2 py-1 text-sm font-bold text-[var(--ui-text)]">
+                                                                 {size in storedSizeStock ? storedQty : "0 (new)"}
+                                                             </span>
+                                                         </div>
+                                                     )}
+                                                     {isChecked && !isEdit && (
                                                          <div className="flex flex-col">
                                                              <span className="text-[11px] text-[var(--ui-text-muted)] font-medium mb-0.5">Quantity:</span>
                                                              <input

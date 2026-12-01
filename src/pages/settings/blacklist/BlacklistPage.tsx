@@ -3,6 +3,7 @@ import { FiPlus, FiSearch, FiCheckCircle, FiXCircle, FiUser, FiPhone, FiGlobe } 
 import toast from 'react-hot-toast';
 import { getBlacklistItems, saveBlacklistItem, revokeBlacklistItem, fetchBlacklistFromApi } from '../../../utils/blacklist-storage';
 import PageHeader from '../../../components/cards/PageHeader';
+import { getErrorMessage } from '../../../services/api-service';
 
 export interface IBlacklistItem {
   id: string;
@@ -75,7 +76,13 @@ export default function BlacklistPage() {
       createdAt: new Date().toISOString(),
     };
 
-    const updated = await saveBlacklistItem(newItem);
+    let updated: IBlacklistItem[];
+    try {
+      updated = await saveBlacklistItem(newItem);
+    } catch (e) {
+      toast.error(getErrorMessage(e, 'Could not save the blacklist entry.'));
+      return;
+    }
     setItems(updated);
     setIsAddModalOpen(false);
     setNewCustomerName('');
@@ -87,9 +94,13 @@ export default function BlacklistPage() {
 
   const handleRevoke = async (id: string) => {
     if (window.confirm('Are you sure you want to revoke this blacklist entry?')) {
-      const updated = await revokeBlacklistItem(id);
-      setItems(updated);
-      toast.success('Blacklist entry revoked.');
+      try {
+        const updated = await revokeBlacklistItem(id);
+        setItems(updated);
+        toast.success('Blacklist entry revoked.');
+      } catch (e) {
+        toast.error(getErrorMessage(e, 'Could not revoke the blacklist entry.'));
+      }
     }
   };
 
