@@ -44,9 +44,28 @@ export const getErrorMessage = (e: unknown, fallback = "Something went wrong."):
 
 let refreshPromise: Promise<boolean> | null = null;
 
-/** Sends the user to the login page once the server says the session is gone. */
+type SessionExpiredListener = () => void;
+const sessionExpiredListeners = new Set<SessionExpiredListener>();
+
+/**
+ * Registers what the app does when the server says the session is gone (the app shell clears
+ * the user and routes to /login). Returns an unsubscribe function.
+ */
+export function onSessionExpired(listener: SessionExpiredListener): () => void {
+    sessionExpiredListeners.add(listener);
+    return () => {
+        sessionExpiredListeners.delete(listener);
+    };
+}
+
+/** Clears the local session and hands navigation to the app, so no full page reload is needed. */
 function endLocalSession(): void {
     removeStoredUser();
+    if (sessionExpiredListeners.size > 0) {
+        sessionExpiredListeners.forEach((listener) => listener());
+        return;
+    }
+    // Nothing mounted to handle it (should not happen once the app has started): fall back to a reload.
     if (typeof window !== "undefined" && !window.location.pathname.includes("/login")) {
         window.location.href = "/login";
     }
@@ -60,11 +79,13 @@ export function refreshAccessToken(): Promise<boolean> {
     if (refreshPromise) return refreshPromise;
 
     refreshPromise = (async () => {
+        const timeout = timeoutSignal(DEFAULT_TIMEOUT_MS);
         try {
             const response = await fetch(`${getApiUrl()}auth/refresh-token`, {
                 method: "POST",
                 credentials: "include",
                 headers: { "Content-Type": "application/json" },
+                signal: timeout.signal,
             });
 
             if (response.ok) {
@@ -81,6 +102,7 @@ export function refreshAccessToken(): Promise<boolean> {
             console.warn("[Auth] Network error during silent token refresh:", err);
             return false;
         } finally {
+            timeout.clear();
             refreshPromise = null;
         }
     })();
@@ -89,6 +111,31 @@ export function refreshAccessToken(): Promise<boolean> {
 }
 
 const NO_REFRESH_PATHS = ["auth/login", "auth/refresh", "auth/logout"];
+
+/** JSON calls should answer quickly; uploads and exports get longer. */
+const DEFAULT_TIMEOUT_MS = 30_000;
+const UPLOAD_TIMEOUT_MS = 120_000;
+
+/** An AbortSignal that fires after `ms`; `clear` stops the timer once the request has finished. */
+function timeoutSignal(ms: number): { signal: AbortSignal; clear: () => void } {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new DOMException("Request timed out", "TimeoutError")), ms);
+    return { signal: controller.signal, clear: () => clearTimeout(timer) };
+}
+
+/** Aborts when either the caller's signal or the timeout fires. */
+function combineSignals(timeout: AbortSignal, caller?: AbortSignal): AbortSignal {
+    if (!caller) return timeout;
+    const controller = new AbortController();
+    const forward = (source: AbortSignal) => () => controller.abort(source.reason);
+    if (caller.aborted) controller.abort(caller.reason);
+    else if (timeout.aborted) controller.abort(timeout.reason);
+    else {
+        caller.addEventListener("abort", forward(caller), { once: true });
+        timeout.addEventListener("abort", forward(timeout), { once: true });
+    }
+    return controller.signal;
+}
 
 async function toApiError(response: Response): Promise<ApiError> {
     const errData = (await response.json().catch(() => null)) as { message?: unknown; data?: { message?: unknown } } | null;
@@ -103,24 +150,50 @@ async function toApiError(response: Response): Promise<ApiError> {
     return new ApiError(response.status, message, errData);
 }
 
-async function apiRequest<T>(url: string, options: RequestInit, isRetry = false): Promise<T> {
+interface RequestConfig {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+}
+
+/**
+ * Sends one API request with the session cookie and returns the successful response.
+ * Retries once after a silent refresh on 401, enforces a timeout, and throws ApiError for
+ * HTTP and network failures. A cancellation by the caller's own signal is rethrown as-is,
+ * so React Query treats it as a cancel rather than an error.
+ */
+async function sendRequest(url: string, options: RequestInit, config: RequestConfig = {}, isRetry = false): Promise<Response> {
+    const timeout = timeoutSignal(config.timeoutMs ?? DEFAULT_TIMEOUT_MS);
     let response: Response;
     try {
-        response = await fetch(`${getApiUrl()}${url}`, { ...options, credentials: "include" });
+        response = await fetch(`${getApiUrl()}${url}`, {
+            ...options,
+            credentials: "include",
+            signal: combineSignals(timeout.signal, config.signal),
+        });
     } catch (error) {
+        if (config.signal?.aborted) throw error;
+        if (timeout.signal.aborted) {
+            throw new ApiError(0, "The server took too long to respond. Please try again.");
+        }
         throw new ApiError(0, error instanceof Error && error.message ? error.message : "Network error. Please check your connection.");
+    } finally {
+        timeout.clear();
     }
 
     if (response.status === 401 && !isRetry && !NO_REFRESH_PATHS.some((p) => url.includes(p))) {
         if (await refreshAccessToken()) {
-            return apiRequest<T>(url, options, true);
+            return sendRequest(url, options, config, true);
         }
     }
 
     if (!response.ok) {
         throw await toApiError(response);
     }
+    return response;
+}
 
+async function apiRequest<T>(url: string, options: RequestInit, config?: RequestConfig): Promise<T> {
+    const response = await sendRequest(url, options, config);
     // 204 No Content and other empty bodies
     const text = await response.text();
     return (text ? JSON.parse(text) : {}) as T;
@@ -128,46 +201,37 @@ async function apiRequest<T>(url: string, options: RequestInit, isRetry = false)
 
 const JSON_HEADERS: HeadersInit = { "Content-Type": "application/json" };
 
-export function getData<T>({ url }: GetDataProps): Promise<T> {
-    return apiRequest<T>(url, { headers: JSON_HEADERS, method: "GET", cache: "no-cache" });
+export function getData<T>({ url, signal, timeoutMs }: GetDataProps): Promise<T> {
+    return apiRequest<T>(url, { headers: JSON_HEADERS, method: "GET", cache: "no-cache" }, { signal, timeoutMs });
 }
 
-export function postData<T>({ url, body }: PostDataProps): Promise<T> {
-    return apiRequest<T>(url, { headers: JSON_HEADERS, method: "POST", body: JSON.stringify(body) });
+export function postData<T>({ url, body, signal, timeoutMs }: PostDataProps): Promise<T> {
+    return apiRequest<T>(url, { headers: JSON_HEADERS, method: "POST", body: JSON.stringify(body) }, { signal, timeoutMs });
 }
 
-export function patchData<T>({ url, body }: PatchDataProps): Promise<T> {
-    return apiRequest<T>(url, { headers: JSON_HEADERS, method: "PATCH", body: JSON.stringify(body) });
+export function patchData<T>({ url, body, signal, timeoutMs }: PatchDataProps): Promise<T> {
+    return apiRequest<T>(url, { headers: JSON_HEADERS, method: "PATCH", body: JSON.stringify(body) }, { signal, timeoutMs });
 }
 
-export function putData<T>({ url, body }: PutDataProps): Promise<T> {
-    return apiRequest<T>(url, { headers: JSON_HEADERS, method: "PUT", body: JSON.stringify(body) });
+export function putData<T>({ url, body, signal, timeoutMs }: PutDataProps): Promise<T> {
+    return apiRequest<T>(url, { headers: JSON_HEADERS, method: "PUT", body: JSON.stringify(body) }, { signal, timeoutMs });
 }
 
-export function deleteData<T>({ url }: DeleteDataProps): Promise<T> {
-    return apiRequest<T>(url, { headers: JSON_HEADERS, method: "DELETE" });
+export function deleteData<T>({ url, signal, timeoutMs }: DeleteDataProps): Promise<T> {
+    return apiRequest<T>(url, { headers: JSON_HEADERS, method: "DELETE" }, { signal, timeoutMs });
 }
 
-export function postFormData<T>({ url, body }: FormDataProps): Promise<T> {
-    return apiRequest<T>(url, { method: "POST", body });
+export function postFormData<T>({ url, body, signal, timeoutMs = UPLOAD_TIMEOUT_MS }: FormDataProps): Promise<T> {
+    return apiRequest<T>(url, { method: "POST", body }, { signal, timeoutMs });
 }
 
-export function patchFormData<T>({ url, body }: FormDataProps): Promise<T> {
-    return apiRequest<T>(url, { method: "PATCH", body });
+export function patchFormData<T>({ url, body, signal, timeoutMs = UPLOAD_TIMEOUT_MS }: FormDataProps): Promise<T> {
+    return apiRequest<T>(url, { method: "PATCH", body }, { signal, timeoutMs });
 }
 
 /** Fetches a binary response (e.g. CSV export) with the session cookie, refreshing once on 401. */
-export async function getBlob(url: string, isRetry = false): Promise<Blob> {
-    let response: Response;
-    try {
-        response = await fetch(`${getApiUrl()}${url}`, { method: "GET", credentials: "include" });
-    } catch (error) {
-        throw new ApiError(0, error instanceof Error && error.message ? error.message : "Network error. Please check your connection.");
-    }
-    if (response.status === 401 && !isRetry && (await refreshAccessToken())) {
-        return getBlob(url, true);
-    }
-    if (!response.ok) throw await toApiError(response);
+export async function getBlob(url: string, config: RequestConfig = {}): Promise<Blob> {
+    const response = await sendRequest(url, { method: "GET" }, { timeoutMs: UPLOAD_TIMEOUT_MS, ...config });
     return response.blob();
 }
 

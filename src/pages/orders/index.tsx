@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { endOfDay, startOfDay } from "date-fns";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import PageHeader from "../../components/cards/PageHeader";
 import RefreshButton from "../../components/table-components/RefreshButton";
@@ -87,28 +88,20 @@ const Orders = () => {
     };
 
     const getOrderListApiUrl = () => {
+        // The server always lists newest first (createdAt DESC), so no sort params are sent.
         const params = new URLSearchParams({
             page: currentPageNumber.toString(),
             limit: dataLimit.toString(),
-            sortBy: "createdAt",
-            sortOrder: "DESC",
-            sort_by: "createdAt",
-            sort_order: "desc",
-            sort: "-createdAt",
-            orderBy: "createdAt",
-            order: "DESC",
-            sortDir: "DESC",
-            direction: "desc",
         });
 
         if (selectedFilters.userId?.value) params.append("userId", selectedFilters.userId.value);
         if (selectedFilters.status?.value) params.append("status", selectedFilters.status.value);
         if (selectedFilters.paymentStatus?.value) params.append("paymentStatus", selectedFilters.paymentStatus.value);
         if (selectedFilters.startDate?.value) {
-            params.append("startDate", new Date(selectedFilters.startDate.value.setHours(0, 0, 0, 0)).toISOString());
+            params.append("startDate", startOfDay(selectedFilters.startDate.value).toISOString());
         }
         if (selectedFilters.endDate?.value) {
-            params.append("endDate", new Date(selectedFilters.endDate.value.setHours(23, 59, 59, 999)).toISOString());
+            params.append("endDate", endOfDay(selectedFilters.endDate.value).toISOString());
         }
         if (activeTab === "archived") {
             params.append("archived", "only");
@@ -134,7 +127,6 @@ const Orders = () => {
         isFetching,
         isLoading,
     } = usePaginatedQuery({
-        // @ts-ignore
         queryKey: [
             orderQueryKey,
             activeTab,
@@ -150,10 +142,6 @@ const Orders = () => {
         ],
         url: getOrderListApiUrl(),
     });
-
-    useEffect(() => {
-        fetchOrderList();
-    }, [currentPageNumber]);
 
     // Real-time socket events for admin order updates
     useEffect(() => {

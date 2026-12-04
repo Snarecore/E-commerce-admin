@@ -67,7 +67,6 @@ const QuickAdjustModal: React.FC<QuickAdjustModalProps> = ({ isOpen, onClose, pr
             };
 
             const res = await handleApiMutation({
-                // @ts-ignore
                 mutation: postMutation,
                 url: apiConfig.inventory.adjustSingleUrl,
                 body: payload,

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { FiEye, FiMessageSquare, FiShield, FiPackage, FiXCircle, FiArchive, FiRotateCcw } from "react-icons/fi";
-import toast from "react-hot-toast";
+import { FiEye, FiMessageSquare, FiShield, FiPackage, FiFileText, FiXCircle, FiArchive, FiRotateCcw } from "react-icons/fi";
+import OrderInvoiceModal from "../../../components/invoice/OrderInvoiceModal";
+import BlockCustomerModal from "./BlockCustomerModal";
 import { useAPI } from "../../../hooks/useApi";
 import apiConfig from "../../../config/api.json";
 import TableSkeleton from "../../../components/skeleton/TableSkeleton";
@@ -11,9 +12,6 @@ import Pagination from "../../../components/pagination";
 import { useNavigate } from "react-router-dom";
 import { formatPrettyDateWithTime } from "../../../utils/date-utils";
 import { getDisplayCustomerName, getDisplayCustomerContact, getDisplayCustomerPhone } from "../../../utils/order-utils";
-import { saveBlacklistItem } from "../../../utils/blacklist-storage";
-import { getErrorMessage } from "../../../services/api-service";
-import { IBlacklistItem } from "../../settings/blacklist/BlacklistPage";
 import DateRangePicker from "../../../components/cards/welcomeCard/DateRangePicker";
 import DropdownFilter from "../../../components/table-components/DropdownFilter";
 import Search from "../../../components/table-components/Search";
@@ -148,50 +146,10 @@ const OrderTable = ({
 
     // Orders are never deleted: open orders are cancelled (stock + coupon released), finished ones archived.
     const [lifecycle, setLifecycle] = useState<{ action: OrderLifecycleAction; order: OrdersDataProps } | null>(null);
+    const [invoiceOrder, setInvoiceOrder] = useState<OrdersDataProps | null>(null);
 
-    // Block Customer Modal State
-    const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
-    const [selectedBlockOrder, setSelectedBlockOrder] = useState<any>(null);
-    const [blockSeverity, setBlockSeverity] = useState<"HARD_BLOCK" | "SUSPICIOUS_FLAG">("HARD_BLOCK");
-    const [blockReason, setBlockReason] = useState("FRAUD_HISTORY");
-    const [blockNote, setBlockNote] = useState("");
-
-    const handleOpenBlockModal = (order: any) => {
-        setSelectedBlockOrder(order);
-        setBlockNote(`Blocked directly from Order #${order.orderId || order.id}`);
-        setIsBlockModalOpen(true);
-    };
-
-    const handleConfirmBlock = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!selectedBlockOrder) return;
-        const name = getDisplayCustomerName(selectedBlockOrder);
-        const contact = getDisplayCustomerContact(selectedBlockOrder);
-        const email = selectedBlockOrder.shippingAddress?.email || selectedBlockOrder.user?.email || selectedBlockOrder.customerEmail || selectedBlockOrder.email;
-        const phone = contact || selectedBlockOrder.user?.phone || selectedBlockOrder.phone;
-
-        const newItem: Partial<IBlacklistItem> = {
-            subjectType: 'PHONE',
-            customerName: name !== 'Unknown Customer' ? name : undefined,
-            customerEmail: email || undefined,
-            displayValue: phone || name,
-            severity: blockSeverity,
-            reasonCode: blockReason as any,
-            note: blockNote,
-            status: 'ACTIVE',
-        };
-
-        try {
-            await saveBlacklistItem(newItem);
-        } catch (e) {
-            toast.error(getErrorMessage(e, "Could not add the customer to the blacklist."));
-            return;
-        }
-        toast.success(`Customer "${name}" (${phone || 'Target'}) added to Blacklist successfully!`);
-        setIsBlockModalOpen(false);
-        setSelectedBlockOrder(null);
-        fetchOrderList();
-    };
+    // Customer being blocked from this list (opens the shared Block Customer modal).
+    const [blockOrder, setBlockOrder] = useState<OrdersDataProps | null>(null);
 
     const handleViewDetail = (data: OrdersDataProps) => {
         navigate(`/order-detail/${data.id}`, { state: { orderData: data } });
@@ -521,6 +479,14 @@ const OrderTable = ({
                                             >
                                                 <FiEye className="w-3.5 h-3.5" />
                                             </button>
+                                            {/* Invoice */}
+                                            <button
+                                                onClick={() => setInvoiceOrder(data)}
+                                                title="View & Print Invoice"
+                                                className="inline-flex items-center justify-center border border-[var(--ui-border)] text-[var(--ui-text-muted)] hover:text-[var(--primary-color)] hover:border-[var(--primary-color)] hover:bg-[var(--ui-surface-muted)] cursor-pointer p-1.5 rounded-md transition duration-200"
+                                            >
+                                                <FiFileText className="w-3.5 h-3.5" />
+                                            </button>
                                             {/* Chat */}
                                             <button
                                                 onClick={() => handleChat(data)}
@@ -531,7 +497,7 @@ const OrderTable = ({
                                             </button>
                                             {/* Block Customer */}
                                             <button
-                                                onClick={() => handleOpenBlockModal(data)}
+                                                onClick={() => setBlockOrder(data)}
                                                 title="Block Customer / Add to Blacklist"
                                                 className="inline-flex items-center justify-center border border-red-500/30 text-red-400 hover:text-red-300 hover:border-red-500 hover:bg-red-500/10 cursor-pointer p-1.5 rounded-md transition duration-200"
                                             >
@@ -601,90 +567,17 @@ const OrderTable = ({
                 </div>
             )}
 
-            {/* Quick Block Modal */}
-            {isBlockModalOpen && selectedBlockOrder && (
-                <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-                    <div className="bg-[var(--ui-surface)] text-[var(--ui-text)] rounded-xl p-6 max-w-md w-full shadow-2xl space-y-4 border border-[var(--ui-border)]">
-                        <div className="flex items-center gap-2 pb-2 border-b border-[var(--ui-border)]">
-                            <FiShield className="w-5 h-5 text-red-500" />
-                            <h3 className="text-lg font-bold text-[var(--ui-text)]">Block Customer</h3>
-                        </div>
+            <BlockCustomerModal
+                order={blockOrder}
+                onClose={() => setBlockOrder(null)}
+                onBlocked={() => fetchOrderList()}
+            />
 
-                        <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-xs text-red-400 space-y-1">
-                            <p className="font-semibold">Customer Information:</p>
-                            <p><strong>Name:</strong> {getDisplayCustomerName(selectedBlockOrder)}</p>
-                            <p><strong>Phone:</strong> {getDisplayCustomerContact(selectedBlockOrder) || 'N/A'}</p>
-                            <p><strong>Email:</strong> {selectedBlockOrder.shippingAddress?.email || selectedBlockOrder.user?.email || selectedBlockOrder.customerEmail || selectedBlockOrder.email || 'N/A'}</p>
-                            <p><strong>Order ID:</strong> #{selectedBlockOrder.orderId || selectedBlockOrder.id}</p>
-                        </div>
-
-                        <form onSubmit={handleConfirmBlock} className="space-y-3 text-left">
-                            <div>
-                                <label className="block text-xs font-bold text-[var(--ui-text-muted)] mb-1">
-                                    Enforcement Severity
-                                </label>
-                                <select
-                                    value={blockSeverity}
-                                    onChange={(e) => setBlockSeverity(e.target.value as any)}
-                                    className="w-full border border-[var(--ui-border)] rounded-lg p-2 text-xs bg-[var(--ui-surface)] text-[var(--ui-text)] focus:ring-1 focus:ring-red-500 outline-none"
-                                >
-                                    <option value="HARD_BLOCK">HARD BLOCK (Refuse Checkout & Fraud Prevention)</option>
-                                    <option value="SUSPICIOUS_FLAG">SUSPICIOUS FLAG (Allow Checkout + Force Manual Review)</option>
-                                </select>
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-bold text-[var(--ui-text-muted)] mb-1">
-                                    Reason Code
-                                </label>
-                                <select
-                                    value={blockReason}
-                                    onChange={(e) => setBlockReason(e.target.value)}
-                                    className="w-full border border-[var(--ui-border)] rounded-lg p-2 text-xs bg-[var(--ui-surface)] text-[var(--ui-text)] focus:ring-1 focus:ring-red-500 outline-none"
-                                >
-                                    <option value="FRAUD_HISTORY">FRAUD_HISTORY (Repeated fake orders or fraud)</option>
-                                    <option value="CHARGEBACK_RISK">CHARGEBACK_RISK (High chargeback / dispute risk)</option>
-                                    <option value="SUSPICIOUS_BEHAVIOR">SUSPICIOUS_BEHAVIOR (Abusive ordering pattern)</option>
-                                    <option value="ADMIN_REQUEST">ADMIN_REQUEST (Direct admin decision)</option>
-                                    <option value="POLICY_VIOLATION">POLICY_VIOLATION (Store rules violation)</option>
-                                </select>
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-bold text-[var(--ui-text-muted)] mb-1">
-                                    Admin Note / Reference
-                                </label>
-                                <textarea
-                                    rows={2}
-                                    value={blockNote}
-                                    onChange={(e) => setBlockNote(e.target.value)}
-                                    className="w-full border border-[var(--ui-border)] bg-[var(--ui-surface)] text-[var(--ui-text)] rounded-lg p-2 text-xs focus:ring-1 focus:ring-red-500 outline-none resize-none"
-                                    placeholder="Enter reason for blocking this customer..."
-                                />
-                            </div>
-
-                            <div className="flex justify-end gap-2 pt-2">
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setIsBlockModalOpen(false);
-                                        setSelectedBlockOrder(null);
-                                    }}
-                                    className="px-4 py-2 bg-[var(--ui-surface-muted)] hover:bg-[var(--ui-surface-sunken)] border border-[var(--ui-border)] text-[var(--ui-text)] font-semibold text-xs rounded-lg cursor-pointer transition"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-lg cursor-pointer transition"
-                                >
-                                    Confirm Block Customer
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+            <OrderInvoiceModal
+                isOpen={Boolean(invoiceOrder)}
+                onClose={() => setInvoiceOrder(null)}
+                order={invoiceOrder}
+            />
         </div>
     );
 };

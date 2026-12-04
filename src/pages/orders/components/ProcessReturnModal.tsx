@@ -107,7 +107,6 @@ const ProcessReturnModal: React.FC<ProcessReturnModalProps> = ({
             };
 
             const res = await handleApiMutation({
-                // @ts-ignore
                 mutation: postMutation,
                 url: apiConfig.inventory.processReturnUrl,
                 body: payload,

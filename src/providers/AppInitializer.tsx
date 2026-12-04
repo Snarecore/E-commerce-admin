@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useSetAtom } from "jotai";
 import { useNavigate } from "react-router-dom";
 import { userAtom, User, userLoadedAtom } from "../store/user-store";
-import { getData, isApiError, refreshAccessToken } from "../services/api-service";
+import { getData, isApiError, onSessionExpired, refreshAccessToken } from "../services/api-service";
 import {
     getStoredUser,
     setStoredUser,
@@ -59,20 +59,28 @@ const AppInitializer = () => {
         initSession();
     }, [setUser, setUserLoaded]);
 
-    // Multi-tab session synchronization (BroadcastChannel)
+    // Signed out in this tab (server said the session is gone) or in another tab (BroadcastChannel):
+    // clear the user and cached data, then route to /login without a full page reload.
     useEffect(() => {
-        return subscribeAuthEvents((event) => {
-            if (event.type === "LOGOUT") {
-                setUser(null);
-                setUserLoaded(true);
-                try {
-                    queryClient.clear();
-                } catch { /* empty */ }
-                if (typeof window !== "undefined" && !window.location.pathname.includes("/login")) {
-                    navigate("/login", { replace: true });
-                }
+        const signOutLocally = () => {
+            setUser(null);
+            setUserLoaded(true);
+            try {
+                queryClient.clear();
+            } catch { /* empty */ }
+            if (typeof window !== "undefined" && !window.location.pathname.includes("/login")) {
+                navigate("/login", { replace: true });
             }
+        };
+
+        const unsubscribeExpiry = onSessionExpired(signOutLocally);
+        const unsubscribeTabs = subscribeAuthEvents((event) => {
+            if (event.type === "LOGOUT") signOutLocally();
         });
+        return () => {
+            unsubscribeExpiry();
+            unsubscribeTabs();
+        };
     }, [setUser, setUserLoaded, navigate]);
 
     // Proactive background refresh: rotates the access cookie every 10 minutes while signed in

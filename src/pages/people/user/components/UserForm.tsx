@@ -70,7 +70,6 @@ const UserForm = ({ isOpen, onClose, editData }: any) => {
         const url = editData ? `${apiUrl}/${editData.id}` : apiUrl;
 
         const result = await handleApiMutation({
-                // @ts-ignore
             mutation,
             url,
             body: fieldValues,

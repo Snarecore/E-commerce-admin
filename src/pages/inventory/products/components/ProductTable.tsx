@@ -234,7 +234,6 @@ const ProductsTable = ({
 			if (!selectedProduct) return;
 
 			const result = await handleApiMutation({
-				// @ts-ignore
 				mutation: patchMutation,
 				url: `${statusApiUrl}/${selectedProduct.id}`,
 				body: fieldValues,

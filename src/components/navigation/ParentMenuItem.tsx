@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import SubMenuItem from "./SubMenuItem";
+import { sanitizeHTML } from "../../utils/sanitize-utils";
 
 interface MenuItem {
 	id: number;
@@ -47,7 +48,7 @@ const MenuItemComponent = ({ parentMenu }: { parentMenu: MenuItem }) => {
 					>
 						<span className="flex items-center gap-2">
 							<span
-								dangerouslySetInnerHTML={{ __html: parentMenu.icon || "" }}
+								dangerouslySetInnerHTML={{ __html: sanitizeHTML(parentMenu.icon) }}
 							/>
 							{parentMenu.name}
 						</span>
@@ -67,7 +68,7 @@ const MenuItemComponent = ({ parentMenu }: { parentMenu: MenuItem }) => {
 					className={`flex items-center gap-2 text-sm py-2 px-3 rounded ${isActive ? "text-orange-500 font-semibold" : "text-gray-600"
 						} hover:text-orange-500 transition-all`}
 				>
-					<span dangerouslySetInnerHTML={{ __html: parentMenu.icon || "" }} />
+					<span dangerouslySetInnerHTML={{ __html: sanitizeHTML(parentMenu.icon) }} />
 					{parentMenu.name}
 				</Link>
 			)}

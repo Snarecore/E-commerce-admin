@@ -194,27 +194,13 @@ export default function ProfitReportPage() {
     }
   }, [buildQueryParams, orderPage, fetchData]);
 
-  // Trigger data loads when filters change
-  useEffect(() => {
-    loadSummary();
-    loadTrend();
-    loadProducts();
-    loadCategories();
-    loadOrders();
-  }, [startDate, endDate, statusScope, customStatus, selectedCategoryId, datePreset]);
-
-  // Specific loads for tab / period / pagination changes
-  useEffect(() => {
-    loadTrend();
-  }, [trendPeriod]);
-
-  useEffect(() => {
-    loadProducts();
-  }, [productTab, productPage]);
-
-  useEffect(() => {
-    loadOrders();
-  }, [orderPage]);
+  // Each loader is memoised on exactly the inputs it uses, so keying an effect on the loader runs every
+  // request once on mount and again only when one of its own inputs changes (no duplicate calls).
+  useEffect(() => { loadSummary(); }, [loadSummary]);
+  useEffect(() => { loadTrend(); }, [loadTrend]);
+  useEffect(() => { loadProducts(); }, [loadProducts]);
+  useEffect(() => { loadCategories(); }, [loadCategories]);
+  useEffect(() => { loadOrders(); }, [loadOrders]);
 
   // CSV Export Handler
   const handleExportCsv = async () => {
@@ -229,6 +215,8 @@ export default function ProfitReportPage() {
       document.body.appendChild(link);
       link.click();
       link.parentNode?.removeChild(link);
+      // Free the blob once the browser has started the download.
+      setTimeout(() => window.URL.revokeObjectURL(downloadUrl), 0);
     } catch (err) {
       console.error("Export CSV failed:", err);
       showErrorToast(getErrorMessage(err, "Failed to export CSV report."));

@@ -8,14 +8,13 @@ import { useAPI } from "../../../hooks/useApi";
 import apiConfig from "../../../config/api.json";
 import { formatDate } from "../../../utils/date-utils";
 import { getDisplayCustomerName, getDisplayCustomerContact } from "../../../utils/order-utils";
-import { saveBlacklistItem } from "../../../utils/blacklist-storage";
-import { getErrorMessage } from "../../../services/api-service";
-import { IBlacklistItem } from "../../settings/blacklist/BlacklistPage";
 import PageHeader from "../../../components/cards/PageHeader";
 import OrderStatusStepper from "./OrderStatusStepper";
 import ProcessReturnModal from "./ProcessReturnModal";
 import ExchangeModal from "./ExchangeModal";
 import CourierShipmentPanel from "./CourierShipmentPanel";
+import OrderInvoiceModal from "../../../components/invoice/OrderInvoiceModal";
+import BlockCustomerModal, { BlockSeverity } from "./BlockCustomerModal";
 
 const STATUS_OPTIONS = ["Pending", "Order Placed", "Processing", "Shipped", "Delivered", "Completed", "Rejected", "Failed"];
 
@@ -32,6 +31,7 @@ const OrderDetail = () => {
     const [lifecycleAction, setLifecycleAction] = useState<OrderLifecycleAction | null>(null);
     const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
     const [exchangeItem, setExchangeItem] = useState<any | null>(null);
+    const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
 
     const refetchOrder = async () => {
         const cleanId = (id || "").replace(/^#/, "").trim();
@@ -62,7 +62,7 @@ const OrderDetail = () => {
                 requiredFields: [],
                 showSuccessMessage: true
             });
-            if (res) {
+            if (res?.success) {
                 const cleanId = (id || "").replace(/^#/, "").trim();
                 const updated = await fetchData({ apiUrl: `${apiConfig.order.orderDetailUrl}/${cleanId}` });
                 const parsed = parseOrderResponse(updated, cleanId);
@@ -108,91 +108,85 @@ const OrderDetail = () => {
         return null;
     };
 
-    // Fetch order from API if not passed via navigation state
+    // Load the order whenever the route id changes. Navigation state is used only when it is the same
+    // order; otherwise moving from one order to another (e.g. from a notification) would keep showing the old one.
     useEffect(() => {
-        if (!order && id) {
-            setIsLoading(true);
-            const cleanId = String(id).replace(/^#/, "").trim();
+        const cleanId = String(id || "").replace(/^#/, "").trim();
+        if (!cleanId) return;
 
-            // Try direct single order lookup first
-            fetchData({ apiUrl: `${apiConfig.order.orderDetailUrl}/${cleanId}` })
-                .then(async (directRes: any) => {
-                    let targetOrder = parseOrderResponse(directRes, cleanId);
-                    if (!targetOrder) {
-                        const res: any = await fetchData({ apiUrl: `${apiConfig.order.orderListUrl}?orderId=${cleanId}` });
-                        targetOrder = parseOrderResponse(res, cleanId);
-                    }
-                    if (!targetOrder) {
-                        const idRes: any = await fetchData({ apiUrl: `${apiConfig.order.orderListUrl}?id=${cleanId}` });
-                        targetOrder = parseOrderResponse(idRes, cleanId);
-                    }
-
-                    if (targetOrder) {
-                        setOrder(targetOrder);
-                        setSelectedStatus(targetOrder.status || "");
-                    }
-                })
-                .catch((err: any) => console.error("Failed to fetch order detail:", err))
-                .finally(() => setIsLoading(false));
-        } else if (order) {
-            setSelectedStatus(order.status || "");
+        const stateOrder = location.state?.orderData;
+        const stateMatches =
+            stateOrder &&
+            [stateOrder.id, stateOrder.orderId].some(
+                (value) => String(value ?? "").replace(/^#/, "").toLowerCase() === cleanId.toLowerCase()
+            );
+        if (stateMatches) {
+            setOrder(stateOrder);
+            setSelectedStatus(stateOrder.status || "");
+            setIsLoading(false);
+            return;
         }
+
+        let cancelled = false;
+        setOrder(null);
+        setSelectedStatus("");
+        setIsLoading(true);
+
+        (async () => {
+            try {
+                // Try direct single order lookup first, then fall back to list lookups by orderId / id.
+                let targetOrder = parseOrderResponse(
+                    await fetchData({ apiUrl: `${apiConfig.order.orderDetailUrl}/${cleanId}` }),
+                    cleanId
+                );
+                if (!targetOrder) {
+                    targetOrder = parseOrderResponse(
+                        await fetchData({ apiUrl: `${apiConfig.order.orderListUrl}?orderId=${cleanId}` }),
+                        cleanId
+                    );
+                }
+                if (!targetOrder) {
+                    targetOrder = parseOrderResponse(
+                        await fetchData({ apiUrl: `${apiConfig.order.orderListUrl}?id=${cleanId}` }),
+                        cleanId
+                    );
+                }
+                if (!cancelled && targetOrder) {
+                    setOrder(targetOrder);
+                    setSelectedStatus(targetOrder.status || "");
+                }
+            } catch (err) {
+                if (!cancelled) console.error("Failed to fetch order detail:", err);
+            } finally {
+                if (!cancelled) setIsLoading(false);
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the route id changes
     }, [id]);
 
     const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
     const [rejectionReason, setRejectionReason] = useState("");
     const [rejectionMessage, setRejectionMessage] = useState("");
 
-    // Block Customer Modal State
     const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
-    const [blockSeverity, setBlockSeverity] = useState<"HARD_BLOCK" | "SUSPICIOUS_FLAG">("HARD_BLOCK");
-    const [blockReason, setBlockReason] = useState("FRAUD_HISTORY");
-    const [blockNote, setBlockNote] = useState("");
 
-    const handleOpenBlockModal = () => {
-        setBlockNote(`Blocked directly from Order #${order?.orderId || order?.id}`);
-        setIsBlockModalOpen(true);
-    };
-
-    const handleConfirmBlock = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!order) return;
-        const name = getDisplayCustomerName(order);
-        const contact = getDisplayCustomerContact(order);
-        const email = order.user?.email || order.customerEmail || order.email;
-        const phone = contact || order.user?.phone || order.phone;
-
-        const newItem: Partial<IBlacklistItem> = {
-            subjectType: 'PHONE',
-            customerName: name !== 'Unknown Customer' ? name : undefined,
-            customerEmail: email || undefined,
-            displayValue: phone || name,
-            severity: blockSeverity,
-            reasonCode: blockReason as any,
-            note: blockNote,
-            status: 'ACTIVE',
-        };
-
-        try {
-            await saveBlacklistItem(newItem);
-        } catch (e) {
-            toast.error(getErrorMessage(e, "Could not add the customer to the blacklist."));
-            return;
-        }
-        toast.success(`Customer "${name}" (${phone || 'Target'}) added to Blacklist successfully!`);
-
-        setOrder({
-            ...order,
-            isBlacklisted: blockSeverity === 'HARD_BLOCK',
-            isSuspicious: blockSeverity === 'SUSPICIOUS_FLAG',
-            riskLevel: blockSeverity === 'HARD_BLOCK' ? 'CRITICAL' : 'HIGH',
-            riskScore: blockSeverity === 'HARD_BLOCK' ? 100 : 60,
-            policyDecision: blockSeverity === 'HARD_BLOCK' ? 'HARD_BLOCK' : 'MANUAL_REVIEW',
+    // Reflect the block locally right away; the server applies the same rules on the next checkout/review.
+    const handleCustomerBlocked = (severity: BlockSeverity) => {
+        const hardBlock = severity === "HARD_BLOCK";
+        setOrder((current: any) => current && ({
+            ...current,
+            isBlacklisted: hardBlock,
+            isSuspicious: !hardBlock,
+            riskLevel: hardBlock ? "CRITICAL" : "HIGH",
+            riskScore: hardBlock ? 100 : 60,
+            policyDecision: hardBlock ? "HARD_BLOCK" : "MANUAL_REVIEW",
             fulfillmentHold: true,
-            riskReviewStatus: blockSeverity === 'HARD_BLOCK' ? 'HARD_BLOCKED' : 'MANUAL_REVIEW',
-        });
-
-        setIsBlockModalOpen(false);
+            riskReviewStatus: hardBlock ? "HARD_BLOCKED" : "MANUAL_REVIEW",
+        }));
     };
 
     const REJECTION_REASONS = [
@@ -218,7 +212,7 @@ const OrderDetail = () => {
             if (selectedStatus === "Rejected") {
                 const effectiveReason = rejectionReason || (rejectionMessage.trim() ? "Other" : "");
                 if (!effectiveReason) {
-                    alert("Please select a reason or write a message for rejecting this order.");
+                    toast.error("Please select a reason or write a message for rejecting this order.");
                     setIsUpdatingStatus(false);
                     return;
                 }
@@ -228,7 +222,6 @@ const OrderDetail = () => {
             }
 
             const result = await handleApiMutation({
-                // @ts-ignore
                 mutation: patchMutation,
                 url: `${apiConfig.order.orderDetailUrl}/${order.id}/status`,
                 body: bodyPayload,
@@ -270,7 +263,7 @@ const OrderDetail = () => {
     };
 
     const handlePrint = () => {
-        window.print();
+        setIsInvoiceOpen(true);
     };
 
     if (isLoading) {
@@ -677,7 +670,7 @@ const OrderDetail = () => {
                                                     fulfillmentHold: false,
                                                     riskReviewStatus: 'APPROVED',
                                                 });
-                                                alert('Order risk approved successfully. Fulfillment hold released.');
+                                                toast.success('Order risk approved successfully. Fulfillment hold released.');
                                             }
                                         }}
                                         className="flex-1 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold py-2 rounded-lg transition-colors"
@@ -691,7 +684,7 @@ const OrderDetail = () => {
                                                     ...order,
                                                     riskReviewStatus: 'REJECTED',
                                                 });
-                                                alert('Risk review rejected.');
+                                                toast('Risk review rejected.');
                                             }
                                         }}
                                         className="flex-1 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold py-2 rounded-lg transition-colors"
@@ -704,7 +697,7 @@ const OrderDetail = () => {
                         {/* Direct Block Customer Action */}
                         <div className="pt-3 border-t border-gray-200">
                             <button
-                                onClick={handleOpenBlockModal}
+                                onClick={() => setIsBlockModalOpen(true)}
                                 className="w-full flex items-center justify-center gap-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold py-2 rounded-lg transition-colors cursor-pointer"
                             >
                                 <FiShield className="w-4 h-4 text-red-600" />
@@ -1029,87 +1022,11 @@ const OrderDetail = () => {
                 </div>
             )}
 
-            {/* Quick Block Modal */}
-            {isBlockModalOpen && order && (
-                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-                    <div className="bg-white rounded-xl p-6 max-w-md w-full shadow-xl space-y-4 border border-gray-200">
-                        <div className="flex items-center gap-2 pb-2 border-b border-gray-100">
-                            <FiShield className="w-5 h-5 text-red-600" />
-                            <h3 className="text-lg font-bold text-gray-900">Block Customer</h3>
-                        </div>
-
-                        <div className="bg-red-50 border border-red-100 rounded-lg p-3 text-xs text-red-800 space-y-1">
-                            <p className="font-semibold">Customer Information:</p>
-                            <p><strong>Name:</strong> {getDisplayCustomerName(order)}</p>
-                            <p><strong>Phone:</strong> {getDisplayCustomerContact(order) || 'N/A'}</p>
-                            <p><strong>Email:</strong> {order.user?.email || order.customerEmail || order.email || 'N/A'}</p>
-                            <p><strong>Order ID:</strong> #{order.orderId || order.id}</p>
-                        </div>
-
-                        <form onSubmit={handleConfirmBlock} className="space-y-3 text-left">
-                            <div>
-                                <label className="block text-xs font-bold text-gray-700 mb-1">
-                                    Enforcement Severity
-                                </label>
-                                <select
-                                    value={blockSeverity}
-                                    onChange={(e) => setBlockSeverity(e.target.value as any)}
-                                    className="w-full border border-gray-300 rounded-lg p-2 text-xs bg-white focus:ring-1 focus:ring-red-500 outline-none"
-                                >
-                                    <option value="HARD_BLOCK">HARD BLOCK (Refuse Checkout & Fraud Prevention)</option>
-                                    <option value="SUSPICIOUS_FLAG">SUSPICIOUS FLAG (Allow Checkout + Force Manual Review)</option>
-                                </select>
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-bold text-gray-700 mb-1">
-                                    Reason Code
-                                </label>
-                                <select
-                                    value={blockReason}
-                                    onChange={(e) => setBlockReason(e.target.value)}
-                                    className="w-full border border-gray-300 rounded-lg p-2 text-xs bg-white focus:ring-1 focus:ring-red-500 outline-none"
-                                >
-                                    <option value="FRAUD_HISTORY">FRAUD_HISTORY (Repeated fake orders or fraud)</option>
-                                    <option value="CHARGEBACK_RISK">CHARGEBACK_RISK (High chargeback / dispute risk)</option>
-                                    <option value="SUSPICIOUS_BEHAVIOR">SUSPICIOUS_BEHAVIOR (Abusive ordering pattern)</option>
-                                    <option value="ADMIN_REQUEST">ADMIN_REQUEST (Direct admin decision)</option>
-                                    <option value="POLICY_VIOLATION">POLICY_VIOLATION (Store rules violation)</option>
-                                </select>
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-bold text-gray-700 mb-1">
-                                    Admin Note / Reference
-                                </label>
-                                <textarea
-                                    rows={2}
-                                    value={blockNote}
-                                    onChange={(e) => setBlockNote(e.target.value)}
-                                    className="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-1 focus:ring-red-500 outline-none resize-none"
-                                    placeholder="Enter reason for blocking this customer..."
-                                />
-                            </div>
-
-                            <div className="flex justify-end gap-2 pt-2">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsBlockModalOpen(false)}
-                                    className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold text-xs rounded-lg cursor-pointer transition"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-lg cursor-pointer transition"
-                                >
-                                    Confirm Block Customer
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+            <BlockCustomerModal
+                order={isBlockModalOpen ? order : null}
+                onClose={() => setIsBlockModalOpen(false)}
+                onBlocked={handleCustomerBlocked}
+            />
             {/* Cancel / Archive / Unarchive confirmation */}
             <OrderLifecycleModal
                 action={lifecycleAction}
@@ -1136,6 +1053,12 @@ const OrderDetail = () => {
                     onSuccess={() => refetchOrder()}
                 />
             )}
+            {/* Printable Invoice Modal */}
+            <OrderInvoiceModal
+                isOpen={isInvoiceOpen}
+                onClose={() => setIsInvoiceOpen(false)}
+                order={order}
+            />
         </div>
     );
 };

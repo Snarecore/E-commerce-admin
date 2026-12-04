@@ -36,9 +36,9 @@ const initialFieldValues = {
     mainCategoryName: "",
     firstCategoryName: "",
     secondCategoryName: "",
-    productImages: [],
-    featuredImage: null as string | null,
-    fileUrl: "",
+    productImages: [] as unknown[],
+    featuredImage: null as File | string | null,
+    fileUrl: "" as File | string | null,
     quantity: "",
     quantityAlert: "5",
 }
@@ -230,10 +230,9 @@ const ProductCreation = () => {
                 });
                 setIsFirstCategoryDisabled(false);
 
-                setTimeout(() => {
-                    //@ts-ignore
-                    fetchFirstCategories();
-                }, 0);
+                if (editData.mainCategoryId) {
+                    fetchFirstCategoryData(editData.mainCategoryId);
+                }
             }
 
             if (editData.firstCategoryName) {
@@ -243,10 +242,9 @@ const ProductCreation = () => {
                 });
                 setIsSecondCategoryDisabled(false);
 
-                setTimeout(() => {
-                    //@ts-ignore
-                    fetchSecondCategories();
-                }, 0);
+                if (editData.firstCategoryId) {
+                    fetchSecondCategoryData(editData.firstCategoryId);
+                }
             }
 
             if (editData.secondCategoryName) {
@@ -469,7 +467,6 @@ const ProductCreation = () => {
     };
 
     const handleFeaturedImageUpload = (file: File | null) => {
-        // @ts-ignore
         setFieldValues((prevState) => ({ ...prevState, featuredImage: file }));
     };
 
@@ -535,7 +532,6 @@ const ProductCreation = () => {
         }
 
         const result = await handleApiMutation({
-            // @ts-ignore
             mutation,
             url,
             body: payload,
@@ -552,11 +548,7 @@ const ProductCreation = () => {
         setIsLoading(false);
     };
 
-    const {
-        // @ts-ignore
-        data: productUniqueCode,
-        refetch: fetchSku
-    } = usePaginatedQuery({
+    const { refetch: fetchSku } = usePaginatedQuery({
         queryKey: [productUniqueCodeQueryKey],
         url: productUniqueCodeUrl,
         enabled: false
@@ -570,7 +562,6 @@ const ProductCreation = () => {
     };
 
     const handleFileUpload = (file: File | null) => {
-        // @ts-ignore
         setFieldValues((prevState) => ({ ...prevState, fileUrl: file }));
     };
 
@@ -855,7 +846,7 @@ const ProductCreation = () => {
                         <p className="text-xs text-[var(--ui-text-muted)]">Add one featured image to show as the main thumbnail.</p>
                     </div>
                     <div className="px-8 py-2">
-                        <ImageUpload value={fieldValues.featuredImage} onChange={handleFeaturedImageUpload} />
+                        <ImageUpload value={typeof fieldValues.featuredImage === "string" ? fieldValues.featuredImage : null} onChange={handleFeaturedImageUpload} />
                     </div>
                 </div>
                 <div className="col-span-1 lg:col-span-3 bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-lg pb-4 shadow-sm">
@@ -866,7 +857,7 @@ const ProductCreation = () => {
                         <p className="text-xs text-[var(--ui-text-muted)]">Add one featured image to show as the main thumbnail.</p>
                     </div>
                     <div className="px-8 py-2">
-                        <FileUpload value={fieldValues.fileUrl} onChange={handleFileUpload} />
+                        <FileUpload value={typeof fieldValues.fileUrl === "string" ? fieldValues.fileUrl : null} onChange={handleFileUpload} />
                     </div>
                 </div>
 

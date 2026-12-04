@@ -30,7 +30,6 @@ const StockAdjustmentDetailsModal: React.FC<StockAdjustmentDetailsModalProps> = 
         setIsProcessing(true);
         try {
             const res = await handleApiMutation({
-                // @ts-ignore
                 mutation: postMutation,
                 url: `${apiConfig.inventory.adjustmentsUrl}/${adjustment.id}/approve`,
                 body: {},
@@ -58,7 +57,6 @@ const StockAdjustmentDetailsModal: React.FC<StockAdjustmentDetailsModalProps> = 
         setIsProcessing(true);
         try {
             const res = await handleApiMutation({
-                // @ts-ignore
                 mutation: postMutation,
                 url: `${apiConfig.inventory.adjustmentsUrl}/${adjustment.id}/reject`,
                 body: { reason },

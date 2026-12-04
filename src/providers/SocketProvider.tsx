@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { io, Socket } from "socket.io-client";
 import { useAtomValue } from "jotai";
 import { userAtom } from "../store/user-store";
@@ -49,19 +49,13 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const queryClient = useQueryClient();
     const [isConnected, setIsConnected] = useState(false);
     const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
-    const socketRef = useRef<Socket | null>(null);
+    // Kept in state (not only a ref) so consumers re-render and re-subscribe when the socket is created or replaced.
+    const [socket, setSocket] = useState<Socket | null>(null);
     const activeConvoRef = useRef<string | null>(null);
     activeConvoRef.current = activeConversationId;
 
     useEffect(() => {
-        if (!user || !user.id) {
-            if (socketRef.current) {
-                socketRef.current.disconnect();
-                socketRef.current = null;
-                setIsConnected(false);
-            }
-            return;
-        }
+        if (!user || !user.id) return;
 
         const socketUrl = getSocketUrl();
         if (!socketUrl) {
@@ -71,7 +65,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
             return;
         }
-        const socket = io(socketUrl, {
+        const instance = io(socketUrl, {
             withCredentials: true,
             transports: ["websocket", "polling"],
             autoConnect: true,
@@ -88,78 +82,73 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
         });
 
-        socketRef.current = socket;
-
-        socket.on("connect", () => {
+        // "connect" fires on the first connection and on every reconnection, so the room is re-joined here.
+        instance.on("connect", () => {
             setIsConnected(true);
             if (activeConvoRef.current) {
-                socket.emit(SocketCommand.JOIN_CONVERSATION, { conversationId: activeConvoRef.current });
+                instance.emit(SocketCommand.JOIN_CONVERSATION, { conversationId: activeConvoRef.current });
             }
         });
 
-        socket.on("disconnect", () => {
+        instance.on("disconnect", () => {
             setIsConnected(false);
         });
 
-        socket.on("reconnect", () => {
-            setIsConnected(true);
-            if (activeConvoRef.current) {
-                socket.emit(SocketCommand.JOIN_CONVERSATION, { conversationId: activeConvoRef.current });
-            }
+        // In Socket.IO v4 "reconnect" is emitted by the Manager (socket.io), not by the socket itself.
+        // Events may have been missed while offline, so refresh the data that real-time updates keep current.
+        const handleReconnect = () => {
             queryClient.invalidateQueries({ queryKey: ["admin-conversations"] });
             queryClient.invalidateQueries({ queryKey: ["admin-orders", 1] });
             queryClient.invalidateQueries({ queryKey: ["notifications"] });
-        });
+        };
+        instance.io.on("reconnect", handleReconnect);
+
+        setSocket(instance);
 
         return () => {
-            socket.disconnect();
-            socketRef.current = null;
+            instance.io.off("reconnect", handleReconnect);
+            instance.disconnect();
+            setSocket(null);
             setIsConnected(false);
         };
     }, [user?.id, queryClient]);
 
-    const joinConversation = (conversationId: string) => {
+    const joinConversation = useCallback((conversationId: string) => {
         if (!conversationId) return;
         setActiveConversationId(conversationId);
-        if (socketRef.current && socketRef.current.connected) {
-            socketRef.current.emit(SocketCommand.JOIN_CONVERSATION, { conversationId });
+        if (socket?.connected) {
+            socket.emit(SocketCommand.JOIN_CONVERSATION, { conversationId });
         }
-    };
+    }, [socket]);
 
-    const leaveConversation = (conversationId: string) => {
+    const leaveConversation = useCallback((conversationId: string) => {
         if (!conversationId) return;
-        if (activeConversationId === conversationId) {
-            setActiveConversationId(null);
+        setActiveConversationId((current) => (current === conversationId ? null : current));
+        if (socket?.connected) {
+            socket.emit(SocketCommand.LEAVE_CONVERSATION, { conversationId });
         }
-        if (socketRef.current && socketRef.current.connected) {
-            socketRef.current.emit(SocketCommand.LEAVE_CONVERSATION, { conversationId });
-        }
-    };
+    }, [socket]);
 
-    const sendTypingStart = (conversationId: string) => {
-        if (!conversationId || !socketRef.current || !socketRef.current.connected) return;
-        socketRef.current.emit(SocketCommand.TYPING_START, { conversationId });
-    };
+    const sendTypingStart = useCallback((conversationId: string) => {
+        if (!conversationId || !socket?.connected) return;
+        socket.emit(SocketCommand.TYPING_START, { conversationId });
+    }, [socket]);
 
-    const sendTypingStop = (conversationId: string) => {
-        if (!conversationId || !socketRef.current || !socketRef.current.connected) return;
-        socketRef.current.emit(SocketCommand.TYPING_STOP, { conversationId });
-    };
+    const sendTypingStop = useCallback((conversationId: string) => {
+        if (!conversationId || !socket?.connected) return;
+        socket.emit(SocketCommand.TYPING_STOP, { conversationId });
+    }, [socket]);
 
-    return (
-        <SocketContext.Provider
-            value={{
-                socket: socketRef.current,
-                isConnected,
-                activeConversationId,
-                setActiveConversationId,
-                joinConversation,
-                leaveConversation,
-                sendTypingStart,
-                sendTypingStop
-            }}
-        >
-            {children}
-        </SocketContext.Provider>
-    );
+    const value = useMemo<SocketContextType>(() => ({
+        socket,
+        isConnected,
+        activeConversationId,
+        setActiveConversationId,
+        joinConversation,
+        leaveConversation,
+        sendTypingStart,
+        sendTypingStop
+    }), [socket, isConnected, activeConversationId, joinConversation, leaveConversation, sendTypingStart, sendTypingStop]);
+
+    return <SocketContext.Provider value={value}>{children}</SocketContext.Provider>;
 };

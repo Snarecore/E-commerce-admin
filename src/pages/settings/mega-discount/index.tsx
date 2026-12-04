@@ -79,7 +79,6 @@ const MegaDiscountPage = () => {
             };
 
             const res = await handleApiMutation({
-                // @ts-ignore
                 mutation: putMutation,
                 url: apiUrl,
                 body: payload,

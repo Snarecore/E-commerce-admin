@@ -130,7 +130,6 @@ const PopupModal: React.FC<PopupModalProps> = ({
             }
 
             const result = await handleApiMutation({
-                // @ts-ignore
                 mutation,
                 url,
                 body: payload,

@@ -4,6 +4,10 @@
  */
 export interface ApiRequestProps {
     url: string;
+    /** Cancels the request, e.g. the `signal` React Query passes to a query function. */
+    signal?: AbortSignal;
+    /** Overrides the default request timeout, in milliseconds. */
+    timeoutMs?: number;
 }
 
 export interface GetDataProps extends ApiRequestProps { }

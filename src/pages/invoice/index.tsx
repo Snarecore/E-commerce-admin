@@ -1,135 +1,86 @@
-import { useLocation } from "react-router-dom";
-import { formatDate } from "../../utils/date-utils";
-import { getDisplayCustomerName, getDisplayCustomerContact } from "../../utils/order-utils";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { FiArrowLeft, FiPrinter } from "react-icons/fi";
 import PageHeader from "../../components/cards/PageHeader";
+import { useAPI } from "../../hooks/useApi";
+import apiConfig from "../../config/api.json";
+import {
+	OrderInvoiceDocument,
+	buildInvoiceFromOrder,
+	printInvoiceElement,
+	useStoreProfile,
+} from "../../components/invoice/OrderInvoice";
 
 const InvoiceView = () => {
 	const location = useLocation();
-	const order = location.state?.orderData;
+	const navigate = useNavigate();
+	const { id } = useParams<{ id: string }>();
+	const { fetchData } = useAPI();
+	const { data: store } = useStoreProfile();
+	const printRef = useRef<HTMLDivElement>(null);
 
-	if (!order) {
+	// Router state is only trusted when it is a full order (dashboard lists pass a slim row without items)
+	const stateOrder = location.state?.orderData;
+	const hasFullState = Array.isArray(stateOrder?.orderSummaries) && stateOrder.orderSummaries.length > 0;
+
+	const [order, setOrder] = useState<any>(hasFullState ? stateOrder : null);
+	const [isLoading, setIsLoading] = useState(!hasFullState);
+
+	// Direct visits, refreshes and slim router state: load the full order by id
+	useEffect(() => {
+		if (order || !id) return;
+		const cleanId = String(id).replace(/^#/, "").trim();
+		setIsLoading(true);
+		fetchData({ apiUrl: `${apiConfig.order.orderDetailUrl}/${cleanId}` })
+			.then((res: any) => {
+				const single = res?.data && typeof res.data === "object" && !Array.isArray(res.data) ? res.data : res;
+				if (single && (single.id || single.orderId)) setOrder(single);
+			})
+			.finally(() => setIsLoading(false));
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [id]);
+
+	const invoice = useMemo(() => (order ? buildInvoiceFromOrder(order) : null), [order]);
+
+	if (isLoading) {
+		return <div className="flex items-center justify-center h-64 text-[var(--ui-text-muted)] text-sm">Loading invoice...</div>;
+	}
+
+	if (!invoice) {
 		return (
-			<div className="p-6 bg-white text-center text-red-500 font-semibold">
+			<div className="p-6 bg-[var(--ui-surface)] text-center text-red-500 font-semibold rounded-lg border border-[var(--ui-border)]">
 				Order data not found. Please go back to the order list.
 			</div>
 		);
 	}
 
-	const orderItems = order.orderSummaries || [];
-
-
 	return (
 		<div className="flex flex-col gap-3.5">
-			<div className="flex items-center justify-between flex-wrap">
-				<PageHeader
-					headerTitle="Invoice"
-					headerDescription="View invoice details"
-				/>
+			<div className="flex items-center justify-between flex-wrap gap-3">
+				<PageHeader headerTitle="Invoice" headerDescription={`Invoice for order #${invoice.invoiceNo}`} />
+				<div className="flex items-center gap-2">
+					<button
+						type="button"
+						onClick={() => navigate(-1)}
+						className="flex items-center gap-2 text-sm text-[var(--ui-text-muted)] hover:text-[var(--primary-color)] border border-[var(--ui-border)] hover:border-[var(--primary-color)] px-4 py-2 rounded-lg transition-all cursor-pointer"
+					>
+						<FiArrowLeft className="w-4 h-4" />
+						Back
+					</button>
+					<button
+						type="button"
+						onClick={() => printInvoiceElement(printRef.current, `Invoice - ${invoice.invoiceNo}`)}
+						className="flex items-center gap-2 text-sm font-semibold text-white bg-[var(--primary-color)] hover:opacity-95 px-4 py-2 rounded-lg transition-all cursor-pointer shadow-sm"
+					>
+						<FiPrinter className="w-4 h-4" />
+						Print Invoice
+					</button>
+				</div>
 			</div>
-			<div className="grid grid-cols-12 gap-4 bg-white p-4 rounded-md border border-gray-300">
-				<div className="col-span-12 xl:col-span-12">
-					<div className="grid grid-cols-2 pb-4 border-b border-gray-300">
-						<div>
-							<p className="text-4xl font-bold text-[var(--color-primary)] mt-2">
-								Invoice
-							</p>
-						</div>
-						{/* <div className="text-right">
-							<p className="text-[#7A8086] text-xl font-bold">
-								Order ID: <span className="text-[var(--primary-color)] font-semibold">#{order.orderId}</span>
-							</p>
-							<p className="text-sm font-medium">
-								<span className="text-[#7A8086]">Created At:</span>{" "}
-								{new Date(order.createdAt).toLocaleDateString()}
-							</p>
-						</div> */}
-					</div>
-					<div className="grid grid-cols-3 mt-6">
 
-						<div>
-							<p className="text-xl font-semibold mb-2">Customer</p>
-							<p className="font-bold text-lg">Name: {getDisplayCustomerName(order)}</p>
-							<p className="font-medium">Email: {order.user?.email || order.customerEmail || order.email || "N/A"}</p>
-							<p className="font-medium">Contact: {getDisplayCustomerContact(order) || "N/A"}</p>
-						</div>
-
-						<div>
-							<p className="text-xl font-semibold mb-2">Order Info</p>
-							<p className="font-bold text-lg">Order ID: <span className="text-[var(--color-primary)]">#{order.orderId}</span></p>
-							<p className="font-medium">Date: {formatDate(order.createdAt)}</p>
-						</div>
-
-						<div>
-							<p className="text-xl font-semibold mb-2">Status</p>
-							<p className="font-medium flex items-center">
-								<span className="mr-2">Payment:</span>
-								<span className={`px-2 py-1 text-xs font-semibold rounded-full ${
-									order.paymentStatus === "Paid"
-										? "bg-green-100 text-green-800"
-										: order.paymentStatus === "Review Required"
-										? "bg-amber-100 text-amber-800"
-										: order.paymentStatus === "Refunded" || order.paymentStatus === "Partially Refunded"
-										? "bg-blue-100 text-blue-800"
-										: "bg-red-100 text-red-800"
-								}`}>
-									{order.paymentStatus}
-								</span>
-							</p>
-							<p className="font-medium flex items-center mt-2">
-								<span className="mr-2">Order:</span>
-								<span className={`px-2 py-1 text-xs font-semibold rounded-full ${order.status === "Completed" ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}>
-									{order.status}
-								</span>
-							</p>
-						</div>
-					</div>
-					<div className="mt-8">
-						<table className="w-full text-left">
-							<thead>
-								<tr className="bg-[#F9FAFB] text-md font-medium border-b border-gray-200">
-									<th className="px-4 py-3 w-[40%] text-left">Product</th>
-									<th className="px-4 py-3 w-[15%] text-center">Qunatity</th>
-									<th className="px-4 py-3 w-[15%] text-center">Price</th>
-									<th className="px-4 py-3 w-[15%] text-right">Sub Total</th>
-								</tr>
-							</thead>
-							<tbody>
-								{orderItems.map((item: any) => (
-									<tr key={item.id} className="border-b border-gray-200 text-sm">
-										<td className="px-4 py-3">
-											<div className="flex items-center gap-3">
-												<img
-													src={item.productImage}
-													alt={item.productName}
-													className="w-12 h-12 object-cover rounded"
-												/>
-												<span className="font-semibold">{item.productName}</span>
-											</div>
-										</td>
-										<td className="px-4 py-3 text-center">{item.quantity}</td>
-										<td className="px-4 py-3 text-center">৳{item.price}</td>
-										<td className="px-4 py-3 text-right">৳{(item.price * item.quantity).toFixed(2)}</td>
-									</tr>
-								))}
-								<tr>
-									<td colSpan={4} className="px-4 py-2">
-										<div className="ml-auto max-w-[500px] flex justify-between border-b border-gray-300 pb-1 text-sm font-bold">
-											<span>Sub Total</span>
-											<span>৳{order.totalAmount ?? "0.00"}</span>
-										</div>
-									</td>
-								</tr>
-								<tr>
-									<td colSpan={4} className="px-4 py-3">
-										<div className="ml-auto max-w-[500px] flex justify-between pb-1 text-base text-black font-bold">
-											<span>Total Amount</span>
-											<span>৳{order.totalAmount ?? "0.00"}</span>
-										</div>
-									</td>
-								</tr>
-							</tbody>
-						</table>
-					</div>
+			<div className="w-full max-w-[820px] mx-auto overflow-x-auto">
+				<div className="min-w-[680px]">
+					<OrderInvoiceDocument ref={printRef} invoice={invoice} store={store} />
 				</div>
 			</div>
 		</div>

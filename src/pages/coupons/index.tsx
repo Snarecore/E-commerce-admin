@@ -65,7 +65,6 @@ const CouponsPage = () => {
             const mutation = isEdit ? patchMutation : postMutation;
 
             const res = await handleApiMutation({
-                // @ts-ignore
                 mutation,
                 url,
                 body: formData,
@@ -89,7 +88,6 @@ const CouponsPage = () => {
     const handleToggleActive = async (coupon: CouponItem) => {
         try {
             const res = await handleApiMutation({
-                // @ts-ignore
                 mutation: patchMutation,
                 url: `${apiUrl}/${coupon.id}`,
                 body: { isActive: !coupon.isActive },

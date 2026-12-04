@@ -4,6 +4,7 @@ import { Role } from "./enum/role.enum";
 import RoleProtectedRoute from "./providers/RoleProtectedRoute";
 import PermissionGate from "./providers/PermissionGate";
 import MainLayout from "./layout/MainLayout";
+import { POLICY_PAGES } from "./pages/settings/policy/policy-pages";
 
 // Auth pages — small, load eagerly
 import Signup from "./pages/authentications/signup";
@@ -42,21 +43,7 @@ const ShopPageCMS       = lazy(() => import("./pages/settings/shop-page-cms"));
 const Chat              = lazy(() => import("./pages/chat"));
 const ProductMeta       = lazy(() => import("./pages/seo/product-meta"));
 const PageMeta          = lazy(() => import("./pages/seo/page-meta"));
-const PolicyOne         = lazy(() => import("./pages/settings/policy/policy-one"));
-const PolicyTwo         = lazy(() => import("./pages/settings/policy/policy-two"));
-const PolicyThree       = lazy(() => import("./pages/settings/policy/policy-three"));
-const PolicyFour        = lazy(() => import("./pages/settings/policy/policy-four"));
-const PolicyFive        = lazy(() => import("./pages/settings/policy/policy-five"));
-const PolicySix         = lazy(() => import("./pages/settings/policy/policy-six"));
-const PolicySeven       = lazy(() => import("./pages/settings/policy/policy-seven"));
-const PolicyEight       = lazy(() => import("./pages/settings/policy/policy-eight"));
-const PolicyNine        = lazy(() => import("./pages/settings/policy/policy-nine"));
-const PolicyTen         = lazy(() => import("./pages/settings/policy/policy-ten"));
-const PolicyEleven      = lazy(() => import("./pages/settings/policy/policy-eleven"));
-const PolicyTwelve      = lazy(() => import("./pages/settings/policy/policy-twelve"));
-const PrivacyPolicy     = lazy(() => import("./pages/settings/policy/privacy"));
-const ExchangeReturn    = lazy(() => import("./pages/settings/policy/exchange-return"));
-const TermsConditions   = lazy(() => import("./pages/settings/policy/terms-conditions"));
+const PolicyPage        = lazy(() => import("./pages/settings/policy/PolicyPage"));
 const Faq               = lazy(() => import("./pages/settings/faq"));
 const ProductReview     = lazy(() => import("./pages/inventory/product-reviews"));
 const CouponsPage       = lazy(() => import("./pages/coupons"));
@@ -85,363 +72,138 @@ const AppRoutes = () => {
 				<Route path="/login" element={<Login />} />
 				<Route path="/forgot-password" element={<ForgotPassword />} />
 
-				{/* PermissionGate checks each page against the admin's permissions (see config/route-access.ts) */}
-				<Route element={<MainLayout><PermissionGate><Outlet /></PermissionGate></MainLayout>}>
+				{/* Auth is checked once, before MainLayout mounts, so the header/sidebar never call the API for a guest.
+				    PermissionGate then checks each page against the admin's permissions (see config/route-access.ts). */}
+				<Route
+					element={
+						<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
+							<MainLayout>
+								<PermissionGate>
+									<Outlet />
+								</PermissionGate>
+							</MainLayout>
+						</RoleProtectedRoute>
+					}
+				>
 					<Route
 						path="/"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<Dashboard />
-							</RoleProtectedRoute>
-						}
+						element={<Dashboard />}
 					/>
 					<Route path="/sales-dashboard"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<SalesDashboard />
-							</RoleProtectedRoute>
-						} />
+						element={<SalesDashboard />} />
 					<Route path="/products"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<Products />
-							</RoleProtectedRoute>
-						} />
+						element={<Products />} />
 					<Route path="/product-reviews"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<ProductReview />
-							</RoleProtectedRoute>
-						} />
+						element={<ProductReview />} />
 					<Route path="/product-details/:id"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<ProductDetails />
-							</RoleProtectedRoute>
-						} />
+						element={<ProductDetails />} />
 
 					<Route path="/create-product"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<CreateProduct />
-							</RoleProtectedRoute>
-						} />
+						element={<CreateProduct />} />
 					<Route path="/stock-adjustments"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<StockAdjustments />
-							</RoleProtectedRoute>
-						} />
+						element={<StockAdjustments />} />
 					<Route path="/stock-movements"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<StockMovements />
-							</RoleProtectedRoute>
-						} />
+						element={<StockMovements />} />
 					<Route path="/low-stock-alerts"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<LowStockAlerts />
-							</RoleProtectedRoute>
-						} />
+						element={<LowStockAlerts />} />
 					<Route path="/edit-product"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<CreateProduct />
-							</RoleProtectedRoute>
-						} />
+						element={<CreateProduct />} />
 					<Route
 						path="/main-category"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<MainCategory />
-							</RoleProtectedRoute>
-						}
+						element={<MainCategory />}
 					/>
 					<Route
 						path="/first-category"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<FirstCategory />
-							</RoleProtectedRoute>
-						}
+						element={<FirstCategory />}
 					/>
 					<Route
 						path="/second-category"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<SecondCategory />
-							</RoleProtectedRoute>
-						}
+						element={<SecondCategory />}
 					/>
 					<Route
 						path="/hero-slider"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<HeroSlider />
-							</RoleProtectedRoute>
-						}
+						element={<HeroSlider />}
 					/>
 					<Route
 						path="/promotion"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<Promotions />
-							</RoleProtectedRoute>
-						}
+						element={<Promotions />}
 					/>
 					<Route
 						path="/popups"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PopupPage />
-							</RoleProtectedRoute>
-						}
+						element={<PopupPage />}
 					/>
 					<Route
 						path="/home-page-cms"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<HomePageCMS />
-							</RoleProtectedRoute>
-						}
+						element={<HomePageCMS />}
 					/>
 					<Route path="/header-footer-cms"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<HeaderFooterCMS />
-							</RoleProtectedRoute>} />
+						element={<HeaderFooterCMS />} />
 					<Route path="/review"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<Review />
-							</RoleProtectedRoute>} />
+						element={<Review />} />
 					<Route path="/contact-message"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<ContactMessage />
-							</RoleProtectedRoute>} />
+						element={<ContactMessage />} />
 					<Route path="/contact-page-cms"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<ContactPageCMS />
-							</RoleProtectedRoute>} />
+						element={<ContactPageCMS />} />
 					<Route path="/orders"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<Orders />
-							</RoleProtectedRoute>} />
+						element={<Orders />} />
 					<Route path="/incomplete-checkouts"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<IncompleteCheckouts />
-							</RoleProtectedRoute>} />
+						element={<IncompleteCheckouts />} />
 					<Route path="/sales/incomplete-checkouts"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<IncompleteCheckouts />
-							</RoleProtectedRoute>} />
+						element={<IncompleteCheckouts />} />
 					<Route path="/courier"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<CourierPage />
-							</RoleProtectedRoute>} />
+						element={<CourierPage />} />
 					<Route path="/payments"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PaymentsPage />
-							</RoleProtectedRoute>} />
+						element={<PaymentsPage />} />
 					<Route path="/coupons"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<CouponsPage />
-							</RoleProtectedRoute>} />
+						element={<CouponsPage />} />
 					<Route path="/mega-discount"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<MegaDiscountPage />
-							</RoleProtectedRoute>} />
+						element={<MegaDiscountPage />} />
 					<Route path="/order-detail/:id"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<OrderDetail />
-							</RoleProtectedRoute>} />
+						element={<OrderDetail />} />
 					<Route path="/admins"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<Admins />
-							</RoleProtectedRoute>} />
+						element={<Admins />} />
 					<Route path="/roles"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<RolesPermissions />
-							</RoleProtectedRoute>} />
+						element={<RolesPermissions />} />
 					<Route path="/users"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<Users />
-							</RoleProtectedRoute>} />
+						element={<Users />} />
 					<Route path="/invoice/:id"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<InvoiceView />
-							</RoleProtectedRoute>} />
+						element={<InvoiceView />} />
 					<Route path="shop-page-cms"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<ShopPageCMS />
-							</RoleProtectedRoute>} />
+						element={<ShopPageCMS />} />
 					<Route path="social-link"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<SocialLinks />
-							</RoleProtectedRoute>} />
+						element={<SocialLinks />} />
 					<Route path="/chat"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<Chat />
-							</RoleProtectedRoute>} />
+						element={<Chat />} />
 					<Route path="/page-meta"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PageMeta />
-							</RoleProtectedRoute>} />
+						element={<PageMeta />} />
 					<Route path="/product-meta"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<ProductMeta />
-							</RoleProtectedRoute>} />
+						element={<ProductMeta />} />
 					<Route path="/audit-logs"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<AuditLogs />
-							</RoleProtectedRoute>} />
+						element={<AuditLogs />} />
 					<Route path="/reports/profit"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<ProfitReportPage />
-							</RoleProtectedRoute>} />
+						element={<ProfitReportPage />} />
 					<Route path="/blacklist"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<BlacklistPage />
-							</RoleProtectedRoute>} />
+						element={<BlacklistPage />} />
 
-					<Route path="/policy-one"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PolicyOne />
-							</RoleProtectedRoute>} />
-					<Route path="/policy-two"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PolicyTwo />
-							</RoleProtectedRoute>} />
-					<Route path="/policy-three"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PolicyThree />
-							</RoleProtectedRoute>} />
-					<Route path="/policy-four"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PolicyFour />
-							</RoleProtectedRoute>} />
-					<Route path="/policy-five"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PolicyFive />
-							</RoleProtectedRoute>} />
-					<Route path="/policy-six"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PolicySix />
-							</RoleProtectedRoute>} />
-					<Route path="/policy-seven"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PolicySeven />
-							</RoleProtectedRoute>} />
-					<Route path="/policy-eight"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PolicyEight />
-							</RoleProtectedRoute>} />
-					<Route path="/policy-nine"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PolicyNine />
-							</RoleProtectedRoute>} />
-					<Route path="/policy-ten"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PolicyTen />
-							</RoleProtectedRoute>} />
-					<Route path="/policy-eleven"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PolicyEleven />
-							</RoleProtectedRoute>} />
-					<Route path="/policy-twelve"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PolicyTwelve />
-							</RoleProtectedRoute>} />
-					<Route path="/privacy-policy"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<PrivacyPolicy />
-							</RoleProtectedRoute>} />
-					<Route path="/exchange-policy"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<ExchangeReturn />
-							</RoleProtectedRoute>} />
-					<Route path="/terms-conditions"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<TermsConditions />
-							</RoleProtectedRoute>} />
+					{POLICY_PAGES.map((policy) => (
+						<Route key={policy.path} path={policy.path} element={<PolicyPage policy={policy} />} />
+					))}
 					<Route path="/faq"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<Faq />
-							</RoleProtectedRoute>} />
+						element={<Faq />} />
 					<Route path="/faqs"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<Faq />
-							</RoleProtectedRoute>} />
+						element={<Faq />} />
 					<Route path="/appearance"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<AppearanceSettings />
-							</RoleProtectedRoute>} />
+						element={<AppearanceSettings />} />
 					<Route path="/settings/appearance"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<AppearanceSettings />
-							</RoleProtectedRoute>} />
+						element={<AppearanceSettings />} />
 					<Route path="/frontend-appearance"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<FrontendAppearance />
-							</RoleProtectedRoute>} />
+						element={<FrontendAppearance />} />
 					<Route path="/settings/frontend-appearance"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<FrontendAppearance />
-							</RoleProtectedRoute>} />
+						element={<FrontendAppearance />} />
 					<Route path="/email-setting"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<EmailSettingPage />
-							</RoleProtectedRoute>} />
+						element={<EmailSettingPage />} />
 					<Route path="/settings/email-setting"
-						element={
-							<RoleProtectedRoute allowedRoles={[Role.ADMIN]}>
-								<EmailSettingPage />
-							</RoleProtectedRoute>} />
+						element={<EmailSettingPage />} />
 				</Route>
 				<Route path="*" element={<Navigate to="/" replace />} />
 			</Routes>

@@ -20,6 +20,7 @@ import { useAppearance } from "../../theme";
 import { useAccess } from "../../hooks/usePermissions";
 import { canAccessPath, filterNavigation } from "../../config/route-access";
 import { ADMIN_MENU } from "../../config/admin-menu";
+import { useEscapeKey } from "../../hooks/useEscapeKey";
 
 const MenuItem = ({
 	icon,
@@ -32,14 +33,18 @@ const MenuItem = ({
 	className?: string;
 	onClick?: () => void;
 }) => (
-	<div className={`flex items-center gap-3 p-2 hover:bg-gray-50 cursor-pointer ${className}`} onClick={onClick}>
-		{icon}
+	<button
+		type="button"
+		role="menuitem"
+		className={`w-full text-left flex items-center gap-3 p-2 hover:bg-gray-50 cursor-pointer ${className}`}
+		onClick={onClick}
+	>
+		<span aria-hidden="true">{icon}</span>
 		<span>{text}</span>
-	</div>
+	</button>
 );
 
 const Header = () => {
-	const [showSidebar, setShowSidebar] = useState(false);
 	const [showSidebarMenu, setShowSidebarMenu] = useState(false);
 	const [showUserDropdown, setShowUserDropdown] = useState(false);
 	const [showMenuDropdown, setShowMenuDropdown] = useState(false);
@@ -58,6 +63,13 @@ const Header = () => {
 			document.removeEventListener('mousedown', handleClickOutside);
 		};
 	}, []);
+
+	// Escape closes whichever header menu is open.
+	useEscapeKey(() => {
+		setShowUserDropdown(false);
+		setShowMenuDropdown(false);
+		setShowSidebarMenu(false);
+	}, showUserDropdown || showMenuDropdown || showSidebarMenu);
 
 	const toggleSubMenu = (id: number) => {
 		setOpenSubMenu(openSubMenu === id ? null : id);
@@ -90,22 +102,31 @@ const Header = () => {
 			}`}
 		>
 			<div className="flex lg:hidden items-center justify-between px-4 h-14 border-b border-[var(--ui-header-border,var(--ui-border))] bg-[var(--ui-header-bg,var(--ui-surface))] transition-all ease-in-out duration-300">
-				<GiHamburgerMenu
-					size={22}
-					className="text-[var(--color-primary)] cursor-pointer"
+				<button
+					type="button"
 					onClick={() => setShowSidebarMenu(!showSidebarMenu)}
-				/>
+					aria-label="Toggle navigation menu"
+					aria-expanded={showSidebarMenu}
+					className="text-[var(--color-primary)] cursor-pointer"
+				>
+					<GiHamburgerMenu size={22} aria-hidden="true" />
+				</button>
 
 				<img src={companyLogo} alt="admin logo" className="h-10 w-auto max-w-[180px] object-contain mx-auto" />
 
-				<BsThreeDotsVertical
-					size={20}
-					className="text-[var(--color-primary)]"
+				<button
+					type="button"
 					onClick={() => setShowMenuDropdown(!showMenuDropdown)}
-				/>
+					aria-label="Account menu"
+					aria-haspopup="menu"
+					aria-expanded={showMenuDropdown}
+					className="text-[var(--color-primary)] cursor-pointer"
+				>
+					<BsThreeDotsVertical size={20} aria-hidden="true" />
+				</button>
 
 				{showMenuDropdown && (
-					<div className="absolute top-12 right-0 bg-[var(--ui-surface)] shadow-xl rounded-lg border border-[var(--ui-border)] z-50 dropdown-menu p-2">
+					<div role="menu" aria-label="Account" className="absolute top-12 right-0 bg-[var(--ui-surface)] shadow-xl rounded-lg border border-[var(--ui-border)] z-50 dropdown-menu p-2">
 						<div className="flex items-center gap-1 bg-[var(--ui-surface-muted)] border-b border-[var(--ui-border)] p-2 rounded-md mb-2">
 							<img
 								src={userAvatar}
@@ -219,10 +240,6 @@ const Header = () => {
 				)}
 			</div>
 
-			{showSidebar && (
-				<div className="" onClick={() => setShowSidebar(true)}></div>
-			)}
-
 			<div className="flex justify-end items-center px-4 h-14 border-b border-[var(--ui-header-border,var(--ui-border))] bg-[var(--ui-header-bg,var(--ui-surface))] text-[var(--ui-text)]">
 				<div className="flex gap-2.5 items-center">
 					{/* Theme Mode Toggle (Light / Dark / System) */}
@@ -275,18 +292,25 @@ const Header = () => {
 						<MdOutlinePalette className="text-lg sm:text-xl" />
 					</NavLink>
 
-					<div
+					{/* The click-outside ref wraps the trigger too, so clicking the avatar closes the menu instead of reopening it. */}
+					<div ref={dropdownRef} className="contents">
+					<button
+						type="button"
 						className="hidden lg:flex items-center gap-2 cursor-pointer hover:bg-[var(--ui-surface-muted)] p-1.5 rounded-lg transition-colors relative"
-						onClick={() => setShowUserDropdown(!showUserDropdown)}>
+						onClick={() => setShowUserDropdown(!showUserDropdown)}
+						aria-label="User menu"
+						aria-haspopup="menu"
+						aria-expanded={showUserDropdown}
+					>
 						<img
 							src={userAvatar}
-							alt="user"
+							alt=""
 							className="w-[34px] h-[34px] rounded-lg"
 						/>
-					</div>
+					</button>
 
 					{showUserDropdown && (
-						<div ref={dropdownRef} className="absolute top-14 right-2 bg-[var(--ui-surface)] shadow-xl rounded-xl border border-[var(--ui-border)] p-2 text-[var(--ui-text)]">
+						<div role="menu" aria-label="User" className="absolute top-14 right-2 bg-[var(--ui-surface)] shadow-xl rounded-xl border border-[var(--ui-border)] p-2 text-[var(--ui-text)]">
 							<div className="flex items-center gap-1 bg-[var(--ui-surface-muted)] border-b border-[var(--ui-border)] p-2 rounded-md mb-2">
 								<img
 									src={userAvatar}
@@ -324,6 +348,7 @@ const Header = () => {
 							/>
 						</div>
 					)}
+					</div>
 				</div>
 			</div>
 		</div>

@@ -71,7 +71,6 @@ const ProductMetaForm = ({ isOpen, onClose, editData }: PageMetaFormProps) => {
         const url = editData ? `${apiUrl}` : apiUrl;
 
         const result = await handleApiMutation({
-            // @ts-ignore
             mutation,
             url,
             body: fieldValues as unknown as Record<string, unknown>,
