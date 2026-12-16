@@ -10,8 +10,10 @@ export const showSuccessToast = (message: string) => {
     });
 };
 
-export const showErrorToast = (message: string) => {
+/** Pass an `id` to collapse repeats of the same error (e.g. several tables denied at once) into one toast. */
+export const showErrorToast = (message: string, id?: string) => {
     toast.error(message, {
+        id,
         duration: 3000,
         style: { 
             background: "#d32f2f", 

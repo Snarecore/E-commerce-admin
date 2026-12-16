@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { useAPI } from "../../../hooks/useApi";
 import apiConfig from "../../../config/api.json";
-import { getStoredToken } from "../../../utils/auth-storage";
+import { getBlob, getErrorMessage } from "../../../services/api-service";
+import { showErrorToast } from "../../../utils/toast-utils";
 import ProfitFilterHeader from "./components/ProfitFilterHeader";
 import ProfitOverviewCards from "./components/ProfitOverviewCards";
 import ProfitTrendChart from "./components/ProfitTrendChart";
@@ -193,47 +194,20 @@ export default function ProfitReportPage() {
     }
   }, [buildQueryParams, orderPage, fetchData]);
 
-  // Trigger data loads when filters change
-  useEffect(() => {
-    loadSummary();
-    loadTrend();
-    loadProducts();
-    loadCategories();
-    loadOrders();
-  }, [startDate, endDate, statusScope, customStatus, selectedCategoryId, datePreset]);
-
-  // Specific loads for tab / period / pagination changes
-  useEffect(() => {
-    loadTrend();
-  }, [trendPeriod]);
-
-  useEffect(() => {
-    loadProducts();
-  }, [productTab, productPage]);
-
-  useEffect(() => {
-    loadOrders();
-  }, [orderPage]);
+  // Each loader is memoised on exactly the inputs it uses, so keying an effect on the loader runs every
+  // request once on mount and again only when one of its own inputs changes (no duplicate calls).
+  useEffect(() => { loadSummary(); }, [loadSummary]);
+  useEffect(() => { loadTrend(); }, [loadTrend]);
+  useEffect(() => { loadProducts(); }, [loadProducts]);
+  useEffect(() => { loadCategories(); }, [loadCategories]);
+  useEffect(() => { loadOrders(); }, [loadOrders]);
 
   // CSV Export Handler
   const handleExportCsv = async () => {
     setIsExporting(true);
     try {
       const q = buildQueryParams();
-      const token = getStoredToken();
-
-      const exportUrl = `${import.meta.env.VITE_API_URL || ""}/${apiConfig.reports.profitExportUrl}?${q}`;
-
-      const res = await fetch(exportUrl, {
-        credentials: "include",
-        headers: {
-          Authorization: token ? `Bearer ${token}` : "",
-        },
-      });
-
-      if (!res.ok) throw new Error("CSV Export request failed");
-
-      const blob = await res.blob();
+      const blob = await getBlob(`${apiConfig.reports.profitExportUrl}?${q}`);
       const downloadUrl = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = downloadUrl;
@@ -241,9 +215,11 @@ export default function ProfitReportPage() {
       document.body.appendChild(link);
       link.click();
       link.parentNode?.removeChild(link);
+      // Free the blob once the browser has started the download.
+      setTimeout(() => window.URL.revokeObjectURL(downloadUrl), 0);
     } catch (err) {
       console.error("Export CSV failed:", err);
-      alert("Failed to export CSV report. Please check server connection.");
+      showErrorToast(getErrorMessage(err, "Failed to export CSV report."));
     } finally {
       setIsExporting(false);
     }

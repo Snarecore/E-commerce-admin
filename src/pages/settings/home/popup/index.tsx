@@ -63,7 +63,6 @@ const PopupPage = () => {
     const handleToggleActive = async (popup: PopupItem) => {
         try {
             await handleApiMutation({
-                // @ts-ignore
                 mutation: patchMutation,
                 url: `${apiUrl}/${popup.id}`,
                 body: { isActive: !popup.isActive },

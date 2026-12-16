@@ -19,16 +19,25 @@ export const getApiBaseUrlWithTrailingSlash = (): string => {
     return `${getApiBaseUrl()}/`;
 };
 
-export const getSocketUrl = (): string => {
+/**
+ * Where the panel opens its Socket.IO connection, or null when there is none to use.
+ *
+ * - VITE_SOCKET_URL: the always-on backend origin (required in production when the API is
+ *   proxied through this origin, because the proxy cannot carry WebSocket upgrades).
+ * - An absolute VITE_API_BASE_URL: its origin.
+ * - Development: this origin, which the Vite dev proxy forwards to the backend.
+ * - Otherwise null: real-time is off and pages fall back to their normal refetching, instead of
+ *   reconnecting forever against a host that cannot answer.
+ */
+export const getSocketUrl = (): string | null => {
     const socketEnv = import.meta.env.VITE_SOCKET_URL;
     if (socketEnv && typeof socketEnv === "string" && socketEnv.trim() && socketEnv !== "undefined") {
         return stripTrailingSlash(socketEnv.trim());
     }
 
-    try {
-        const parsed = new URL(getApiBaseUrl());
-        return parsed.origin;
-    } catch {
-        return typeof window !== "undefined" ? window.location.origin : "http://localhost:5000";
-    }
+    const api = getApiBaseUrl();
+    if (/^https?:\/\//i.test(api)) return new URL(api).origin;
+
+    if (import.meta.env.DEV && typeof window !== "undefined") return window.location.origin;
+    return null;
 };

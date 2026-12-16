@@ -28,12 +28,25 @@ interface ApiResponsePayload {
   nextCursor?: string | null;
 }
 
+// One AudioContext for the whole app: browsers cap how many can be open, and each one holds audio resources.
+let chimeContext: AudioContext | null = null;
+
+const getChimeContext = (): AudioContext | null => {
+  if (chimeContext && chimeContext.state !== "closed") return chimeContext;
+  const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+  if (!AudioContextClass) return null;
+  chimeContext = new AudioContextClass();
+  return chimeContext;
+};
+
 export function playChimeSound() {
   if (typeof window === "undefined") return;
   try {
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioContextClass) return;
-    const ctx = new AudioContextClass();
+    const ctx = getChimeContext();
+    if (!ctx) return;
+    // A context created before any user gesture starts suspended; resume() is a no-op once running.
+    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
@@ -46,10 +59,16 @@ export function playChimeSound() {
 
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
 
     osc.start();
     osc.stop(ctx.currentTime + 0.4);
-  } catch {}
+  } catch {
+    // Sound is best-effort; a blocked or missing audio device must never break notifications.
+  }
 }
 
 import { useSocket } from "./useSocket";

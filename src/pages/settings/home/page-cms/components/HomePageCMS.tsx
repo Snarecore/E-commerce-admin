@@ -109,7 +109,6 @@ const HomePageCmsForm = () => {
         const url = apiUrl;
 
         const result = await handleApiMutation({
-            // @ts-ignore
             mutation,
             url,
             body: fieldValues,

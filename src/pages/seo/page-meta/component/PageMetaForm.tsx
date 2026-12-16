@@ -71,7 +71,6 @@ const PageMetaForm = ({ isOpen, onClose, editData }: PageMetaFormProps) => {
         const url = editData ? `${apiUrl}/${editData.id}` : apiUrl;
 
         const result = await handleApiMutation({
-            // @ts-expect-error - handleApiMutation expects specific mutation types
             mutation,
             url,
             body: fieldValues as unknown as Record<string, unknown>,

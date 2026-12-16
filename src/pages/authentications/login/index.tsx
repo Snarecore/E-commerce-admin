@@ -47,7 +47,7 @@ const Login = () => {
 
 	const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
 		e.preventDefault();
-		if (isSubmitting || postMutation.isPending) return;
+		if (isSubmitting) return;
 
 		setIsSubmitting(true);
 		try {
@@ -55,7 +55,6 @@ const Login = () => {
 			const url = apiConfig.auth.loginUrl;
 
 			const result = await handleApiMutation({
-				// @ts-ignore
 				mutation,
 				url,
 				body: fieldValues,
@@ -68,8 +67,6 @@ const Login = () => {
 			if (result?.success && result?.data) {
 				const rawData = result.data as any;
 				const userData = rawData?.data?.user || rawData?.user || rawData?.data?.admin || rawData?.admin || (typeof rawData?.data === 'object' ? rawData?.data : rawData);
-				const accessToken = rawData?.data?.accessToken || rawData?.accessToken || "";
-				const refreshToken = rawData?.data?.refreshToken || rawData?.refreshToken || "";
 
 				const normalizedUser = {
 					id: userData?.id || userData?._id || "",
@@ -78,7 +75,8 @@ const Login = () => {
 					role: userData?.role || "admin"
 				};
 
-				setStoredUser(normalizedUser, undefined, accessToken, refreshToken);
+				// Tokens arrive as httpOnly cookies; the body copies are deliberately ignored
+				setStoredUser(normalizedUser);
 				setUser(normalizedUser);
 				navigate("/", { replace: true });
 			}
@@ -169,10 +167,10 @@ const Login = () => {
 
 					<button
 						type="submit"
-						disabled={isSubmitting || postMutation.isPending}
+						disabled={isSubmitting}
 						className="w-full bg-[var(--color-primary)] border border-[var(--color-primary)] text-white py-2.5 rounded-lg hover:bg-white hover:text-[var(--color-primary)] font-bold transform transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
 					>
-						{(isSubmitting || postMutation.isPending) ? (
+						{isSubmitting ? (
 							<>
 								<div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
 								<span>Signing In...</span>

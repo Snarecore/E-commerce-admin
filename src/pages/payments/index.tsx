@@ -22,6 +22,8 @@ import { useAPI } from "../../hooks/useApi";
 import { paymentQueryKey } from "../../config/query-key";
 import { format } from "date-fns";
 import { showErrorToast, showSuccessToast } from "../../utils/toast-utils";
+import ConfirmModal from "../../components/modals/ConfirmModal";
+import { getErrorMessage, isApiError } from "../../services/api-service";
 import PageHeader from "../../components/cards/PageHeader";
 
 export default function PaymentsPage() {
@@ -75,15 +77,11 @@ export default function PaymentsPage() {
                 requiredFields: [],
                 showSuccessMessage: false,
             });
-            const msg = res?.message || res?.data?.message || "Reconciliation completed.";
-            if (res?.success || res?.statusCode === 200) {
-                showSuccessToast(msg);
-            } else {
-                showErrorToast(msg);
+            // On failure handleApiMutation has already shown the error toast
+            if (res?.success) {
+                showSuccessToast(res.data?.message || "Reconciliation completed.");
+                refetch();
             }
-            refetch();
-        } catch (err: any) {
-            showErrorToast(err?.message || "Reconciliation failed.");
         } finally {
             setReconcilingId(null);
         }
@@ -99,11 +97,11 @@ export default function PaymentsPage() {
                 requiredFields: [],
                 showSuccessMessage: false,
             });
-            const msg = res?.message || res?.data?.message || "Outbox event re-queued.";
-            showSuccessToast(msg);
-            refetch();
-        } catch (err: any) {
-            showErrorToast(err?.message || "Failed to replay outbox event.");
+            // On failure handleApiMutation has already shown the error toast
+            if (res?.success) {
+                showSuccessToast(res.data?.message || "Outbox event re-queued.");
+                refetch();
+            }
         } finally {
             setReplayingEventId(null);
         }
@@ -177,52 +175,89 @@ export default function PaymentsPage() {
         setTimeout(() => setCopiedId(null), 2000);
     };
 
-    const handleAdminReview = async (action: "APPROVE" | "REJECT" | "HOLD") => {
+    // REJECT of an attempt the gateway charged needs the reference of the refund already issued
+    // in the merchant panel; the backend says so with this code and the charged amount.
+    const [chargedReject, setChargedReject] = useState<{ message: string } | null>(null);
+    const [externalRefundReference, setExternalRefundReference] = useState("");
+
+    const handleAdminReview = async (action: "APPROVE" | "REJECT" | "HOLD", refundReference?: string) => {
         if (!reviewModalPayment) return;
-        try {
-            await handleApiMutation({
-                mutation: postMutation,
-                url: `payments/admin/${reviewModalPayment.id}/review`,
-                body: { action, reason: reviewReason || `Admin manual ${action.toLowerCase()}` },
-                requiredFields: [],
-                showSuccessMessage: true,
-            });
+        const res = await handleApiMutation({
+            mutation: postMutation,
+            url: `payments/admin/${reviewModalPayment.id}/review`,
+            body: {
+                action,
+                reason: reviewReason.trim() || `Admin manual ${action.toLowerCase()}`,
+                ...(refundReference ? { externalRefundReference: refundReference } : {}),
+            },
+            requiredFields: [],
+            showSuccessMessage: true,
+            showErrorMessage: false,
+        });
+        if (res?.success) {
             setReviewModalPayment(null);
             setReviewReason("");
+            setChargedReject(null);
+            setExternalRefundReference("");
             refetch();
-        } catch {
-            // Handled by useAPI
+            return;
         }
+        // Keep the review modal open on failure so the admin can retry or choose HOLD
+        const error = res?.error;
+        const code = isApiError(error) ? (error.data as { code?: string } | undefined)?.code : undefined;
+        if (code === "GATEWAY_CHARGED_REFUND_REFERENCE_REQUIRED") {
+            setChargedReject({ message: getErrorMessage(error) });
+            return;
+        }
+        showErrorToast(getErrorMessage(error, "Review action failed."));
     };
 
-    const handleRefundAction = async (refundId: string, action: "MARK_SUCCEEDED" | "MARK_FAILED") => {
+    // Settling or declining a refund moves money state, so it always asks first
+    const [pendingRefundAction, setPendingRefundAction] = useState<{
+        refundId: string;
+        action: "MARK_SUCCEEDED" | "MARK_FAILED";
+        amount: string;
+    } | null>(null);
+    const [isRefundActionRunning, setIsRefundActionRunning] = useState(false);
+
+    const handleRefundAction = async () => {
+        if (!pendingRefundAction) return;
+        const { refundId, action } = pendingRefundAction;
+        setIsRefundActionRunning(true);
         try {
-            await handleApiMutation({
+            const res = await handleApiMutation({
                 mutation: postMutation,
                 url: `payments/admin/refunds/${refundId}/action`,
                 body: { action, reason: `Refund updated to ${action} by Admin` },
                 requiredFields: [],
                 showSuccessMessage: true,
             });
-            refetch();
-        } catch {
-            // Handled by useAPI
+            if (res?.success) refetch();
+        } finally {
+            setIsRefundActionRunning(false);
+            setPendingRefundAction(null);
         }
     };
 
-    // Calculate refundable balance helper
+    /** The server-computed refund position (GET /payments attaches refundBalance to each payment). */
     const calculateRefundableBalance = (payment: any) => {
-        if (!payment) return { alreadyRefunded: 0, remaining: 0 };
-        const originalAmount = Number(payment.amount || 0);
-        const alreadyRefunded = (payment.refunds || [])
-            .filter((r: any) => r.status === "SUCCEEDED")
-            .reduce((sum: number, r: any) => sum + Number(r.amount || 0), 0);
-        const remaining = Math.max(0, originalAmount - alreadyRefunded);
-        return { alreadyRefunded, remaining };
+        const b = payment?.refundBalance;
+        return {
+            alreadyRefunded: Number(b?.refundedAmount ?? 0),
+            inFlight: Number(b?.inFlightAmount ?? 0),
+            remaining: Number(b?.refundableAmount ?? 0),
+            canRefund: Boolean(b?.canRefund),
+            blockedReason: (b?.refundBlockedReason as string | null) ?? null,
+        };
     };
 
     // Open Initiate Refund Modal
     const handleOpenRefundModal = (payment: any) => {
+        const { canRefund, blockedReason } = calculateRefundableBalance(payment);
+        if (!canRefund) {
+            showErrorToast(blockedReason || "This payment cannot be refunded right now.");
+            return;
+        }
         setRefundModalPayment(payment);
         setRefundType("FULL");
         const { remaining } = calculateRefundableBalance(payment);
@@ -271,12 +306,14 @@ export default function PaymentsPage() {
                 showSuccessMessage: false,
             });
 
-            const refundStatus = res?.refund?.status || "PENDING";
-            showSuccessToast(`Refund request submitted successfully. Status: ${refundStatus}.`);
-            setRefundModalPayment(null);
-            refetch();
-        } catch {
-            // Handled by useAPI
+            // On failure handleApiMutation has already shown the error toast
+            if (res?.success) {
+                const payload = res.data?.data ?? res.data;
+                const refundStatus = payload?.refund?.status || payload?.status || "PENDING";
+                showSuccessToast(`Refund request submitted successfully. Status: ${refundStatus}.`);
+                setRefundModalPayment(null);
+                refetch();
+            }
         } finally {
             setIsSubmittingRefund(false);
         }
@@ -701,13 +738,13 @@ export default function PaymentsPage() {
                                                 {r.status === "PENDING" && (
                                                     <div className="flex items-center justify-end gap-1.5">
                                                         <button
-                                                            onClick={() => handleRefundAction(r.id, "MARK_SUCCEEDED")}
+                                                            onClick={() => setPendingRefundAction({ refundId: r.id, action: "MARK_SUCCEEDED", amount: String(r.amount ?? "") })}
                                                             className="px-2.5 py-1 text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded transition"
                                                         >
                                                             Mark Settled
                                                         </button>
                                                         <button
-                                                            onClick={() => handleRefundAction(r.id, "MARK_FAILED")}
+                                                            onClick={() => setPendingRefundAction({ refundId: r.id, action: "MARK_FAILED", amount: String(r.amount ?? "") })}
                                                             className="px-2.5 py-1 text-[11px] font-bold bg-rose-600 hover:bg-rose-700 text-white rounded transition"
                                                         >
                                                             Decline
@@ -830,8 +867,7 @@ export default function PaymentsPage() {
                                         const customerName = p.order?.shippingAddress?.name || p.order?.user?.name || "Guest";
                                         const customerPhone = p.order?.shippingAddress?.phone || p.order?.user?.phone || "-";
                                         const orderDisplayId = p.order?.orderId || p.orderId?.slice(0, 8);
-                                        const { remaining } = calculateRefundableBalance(p);
-                                        const isRefundable = p.status === "PAID" && remaining > 0;
+                                        const isRefundable = calculateRefundableBalance(p).canRefund;
 
                                         return (
                                             <tr key={p.id} className="hover:bg-gray-50/80 transition">
@@ -1393,6 +1429,46 @@ export default function PaymentsPage() {
                     </div>
                 </div>
             )}
+            <ConfirmModal
+                isOpen={Boolean(pendingRefundAction)}
+                tone={pendingRefundAction?.action === "MARK_FAILED" ? "danger" : "primary"}
+                title={pendingRefundAction?.action === "MARK_SUCCEEDED" ? "Mark refund as settled?" : "Decline this refund?"}
+                message={
+                    pendingRefundAction?.action === "MARK_SUCCEEDED"
+                        ? `Confirm that ৳${pendingRefundAction?.amount} has actually reached the customer. The order's refund status is updated from this.`
+                        : `The ৳${pendingRefundAction?.amount} refund will be marked as failed and the amount becomes refundable again.`
+                }
+                confirmLabel={pendingRefundAction?.action === "MARK_SUCCEEDED" ? "Mark settled" : "Decline refund"}
+                loading={isRefundActionRunning}
+                onConfirm={handleRefundAction}
+                onClose={() => setPendingRefundAction(null)}
+            />
+
+            <ConfirmModal
+                isOpen={Boolean(chargedReject)}
+                tone="danger"
+                title="Customer was charged"
+                message={chargedReject?.message}
+                confirmLabel="Reject with refund reference"
+                confirmDisabled={externalRefundReference.trim().length < 3}
+                onConfirm={() => handleAdminReview("REJECT", externalRefundReference.trim())}
+                onClose={() => {
+                    setChargedReject(null);
+                    setExternalRefundReference("");
+                }}
+            >
+                <label className="flex flex-col gap-1 text-left">
+                    <span className="text-xs font-semibold text-[var(--ui-text-muted)]">Refund reference from the gateway merchant panel</span>
+                    <input
+                        type="text"
+                        value={externalRefundReference}
+                        maxLength={120}
+                        onChange={(e) => setExternalRefundReference(e.target.value)}
+                        placeholder="e.g. SSLCommerz refund ref"
+                        className="px-3 py-2 text-sm bg-[var(--ui-surface-muted)] text-[var(--ui-text)] border border-[var(--ui-border)] rounded-md focus:outline-none focus:ring-1 focus:ring-[var(--primary-color)]"
+                    />
+                </label>
+            </ConfirmModal>
         </div>
     );
 }

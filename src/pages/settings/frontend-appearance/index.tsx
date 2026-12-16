@@ -21,6 +21,7 @@ import { useAPI } from '../../../hooks/useApi'
 import apiConfig from '../../../config/api.json'
 import { showSuccessToast, showErrorToast } from '../../../utils/toast-utils'
 import { getAccessibleTextColor } from '../../../utils/color-contrast'
+import { getErrorMessage } from '../../../services/api-service'
 
 export interface StorefrontThemeConfig {
   primaryColor: string
@@ -152,7 +153,7 @@ const FrontendAppearance: React.FC = () => {
       setPublishedToast(true)
       setTimeout(() => setPublishedToast(false), 3500)
     } catch (err) {
-      showErrorToast('Failed to save storefront theme to database. Please try again.')
+      showErrorToast(getErrorMessage(err, 'Failed to save storefront theme to database. Please try again.'))
     } finally {
       setIsSaving(false)
     }

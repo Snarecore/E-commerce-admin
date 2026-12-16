@@ -5,7 +5,6 @@ import { emailSettingQueryKey } from "../../../../config/query-key";
 import CmsSkeleton from "../../../../components/skeleton/CmsSkeleton";
 import Button from "../../../../components/buttons/ButtonStyleOne";
 import { postData } from "../../../../services/api-service";
-import { getStoredToken } from "../../../../utils/auth-storage";
 import { showErrorToast, showSuccessToast } from "../../../../utils/toast-utils";
 import {
     FiMail,
@@ -185,15 +184,13 @@ const EmailSettingForm = () => {
         setTestResult(null);
 
         try {
-            const token = getStoredToken();
             const response = await postData({
                 url: testApiUrl,
                 body: {
                     ...fieldValues,
                     port: Number(fieldValues.port),
                     testRecipient: testRecipient.trim()
-                },
-                token
+                }
             }) as any;
 
             if (response && (response.statusCode === 200 || response.statusCode === 201)) {
