@@ -2,7 +2,7 @@ const DashboardSkeleton = () => {
     return (
       <div className="p-6 space-y-6 animate-pulse">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {Array.from({ length: 4 }).map((_, index) => (
+          {Array.from({ length: 8 }).map((_, index) => (
             <div key={index} className="bg-gray-200 h-24 rounded-lg" />
           ))}
         </div>
