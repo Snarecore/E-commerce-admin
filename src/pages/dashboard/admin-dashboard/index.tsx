@@ -91,32 +91,28 @@ const Dashboard = () => {
 				<div className="grid auto-rows-fr grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 xl:gap-4 w-full">
 					{/* Sales Overview Cards */}
 					<OverViewCard
-						tone="primary"
-						variant="sales"
+						tone="denim"
 						title={formatBdt(dashboardData?.todaySales)}
 						subTitle="Today's Sales"
 					>
 						<LuWallet />
 					</OverViewCard>
 					<OverViewCard
-						tone="cyan"
-						variant="sales"
+						tone="petrol"
 						title={dashboardData?.todayOrders?.toString() || "0"}
 						subTitle="Today's Orders"
 					>
 						<LuShoppingBag />
 					</OverViewCard>
 					<OverViewCard
-						tone="navy"
-						variant="sales"
+						tone="indigo"
 						title={formatBdt(dashboardData?.monthlySales)}
 						subTitle="This Month's Sales"
 					>
 						<LuCalendarDays />
 					</OverViewCard>
 					<OverViewCard
-						tone="green"
-						variant="sales"
+						tone="teal"
 						title={formatBdt(dashboardData?.totalSales)}
 						subTitle="Total Sales"
 					>

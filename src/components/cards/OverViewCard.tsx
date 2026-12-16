@@ -1,4 +1,8 @@
 const colors = {
+	denim: "#385698",
+	petrol: "#077994",
+	indigo: "#5150aa",
+	teal: "#07837c",
 	primary: "var(--primary-color)",
 	cyan: "#00cfe8",
 	navy: "var(--secondary-color)",
@@ -15,7 +19,7 @@ interface OverViewCardProps {
 const OverViewCard = ({ title, subTitle, tone, children }: OverViewCardProps) => (
 	<div
 		style={{ backgroundColor: colors[tone] }}
-		className="@container grid content-center px-4 py-3.5 sm:py-4 2xl:px-5 2xl:py-6 rounded-lg text-white shadow-xs transition-all duration-300 hover:shadow-md hover:-translate-y-0.5"
+		className="@container grid content-center px-4 py-3 sm:py-3.5 2xl:px-5 2xl:py-5.5 rounded-lg text-white shadow-xs transition-all duration-300 hover:shadow-md hover:-translate-y-0.5"
 	>
 		<div className="relative flex items-center justify-between gap-2">
 			<div className="min-w-0">
