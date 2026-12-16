@@ -5,6 +5,13 @@ const colors = {
 	green: "#28c76f",
 };
 
+const salesColors = {
+	primary: "#9333bd",
+	cyan: "#733ee0",
+	navy: "#4f52ce",
+	green: "#236bc2",
+} satisfies Record<keyof typeof colors, string>;
+
 interface OverViewCardProps {
 	title: string;
 	subTitle: string;
@@ -27,9 +34,9 @@ const OverViewCard = ({
 	return (
 		<div
 			style={{
-				backgroundColor: sales ? colors.navy : color,
+				backgroundColor: sales ? salesColors[tone] : color,
 				backgroundImage: sales
-					? "linear-gradient(110deg, var(--secondary-color-hover), transparent 85%)"
+					? "linear-gradient(110deg, rgb(18 28 56 / 24%), transparent 85%)"
 					: undefined,
 			}}
 			className={`@container grid content-center overflow-hidden px-4 2xl:px-5 rounded-lg text-white shadow-xs transition-all duration-300 hover:shadow-md hover:-translate-y-0.5 ${
