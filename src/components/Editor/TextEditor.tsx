@@ -4,10 +4,11 @@ import "react-quill/dist/quill.snow.css";
 
 interface TextEditorProps {
     value?: string;
+    maxWords?: number | null;
     onChange: (value: string) => void;
 }
 
-const TextEditor = ({ value = '', onChange }: TextEditorProps) => {
+const TextEditor = ({ value = '', onChange, maxWords = 800 }: TextEditorProps) => {
     // @ts-ignore
     const [wordCount, setWordCount] = useState(0);
 
@@ -20,7 +21,7 @@ const TextEditor = ({ value = '', onChange }: TextEditorProps) => {
     const handleChange = (val: string) => {
         const plainText = val.replace(/<[^>]*>/g, "").trim();
         const words = plainText.split(/\s+/).filter(word => word !== "");
-        if (words.length <= 800) {
+        if (maxWords === null || words.length <= maxWords) {
             onChange(val);
         }
     };

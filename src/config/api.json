@@ -10,11 +10,7 @@
             "contactMessageUrl": "contact-us-message",
             "contactPageCmsUrl": "contact-page-cms"
         },
-        "policy": {
-            "exchangeReturnUrl": "return-policy-cms",
-            "privacyPolicyUrl": "privacy-policy-cms",
-            "termsConditionsUrl": "terms-and-conditions-cms"
-        },
+        "policyUrl": "policies",
         "headerFooterCms": "header-footer-cms",
         "storefrontTheme": "header-footer-cms/theme",
         "shopPageCms": "shop-page-cms",

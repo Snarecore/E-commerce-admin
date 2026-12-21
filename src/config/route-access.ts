@@ -1,3 +1,4 @@
+import { POLICY_PAGES } from "../pages/settings/policy/policy-pages";
 import { matchPath } from "react-router-dom";
 
 /**
@@ -58,13 +59,7 @@ export const ROUTE_ACCESS: ReadonlyArray<{ path: string; any: readonly string[] 
 	{ path: "/popups", any: ["home_cms:read", "home_cms:update"] },
 	{ path: "/contact-message", any: ["contact:read"] },
 	{ path: "/contact-page-cms", any: ["contact:update"] },
-	{ path: "/exchange-policy", any: ["policy:update"] },
-	{ path: "/privacy-policy", any: ["policy:update"] },
-	{ path: "/terms-conditions", any: ["policy:update"] },
-	...[
-		"one", "two", "three", "four", "five", "six",
-		"seven", "eight", "nine", "ten", "eleven", "twelve",
-	].map((n) => ({ path: `/policy-${n}`, any: ["policy:update"] as const })),
+	...POLICY_PAGES.map(({ path }) => ({ path, any: ["policy:update"] as const })),
 	{ path: "/header-footer-cms", any: ["header_footer_cms:update"] },
 	{ path: "/shop-page-cms", any: ["shop_page_cms:read", "shop_page_cms:update"] },
 	{ path: "/social-link", any: ["social_links:read"] },

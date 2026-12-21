@@ -1,3 +1,4 @@
+import { POLICY_PAGES } from "../pages/settings/policy/policy-pages";
 /**
  * The admin navigation, shared by the desktop sidebar and the mobile menu in the header.
  * Each page's required permission lives in config/route-access.ts, keyed by path; both
@@ -213,12 +214,10 @@ export const ADMIN_MENU = [
 				id: 13,
 				name: "Policy",
 				icon: <RiExchangeBoxFill />,
-				path: "/exchange-policy",
-				subItems: [
-					{ id: 1, name: "Exchange & Return", path: "/exchange-policy" },
-					{ id: 2, name: "Privacy Policy", path: "/privacy-policy" },
-					{ id: 3, name: "Terms & Conditions", path: "/terms-conditions" },
-				],
+				path: POLICY_PAGES[0].path,
+                subItems: POLICY_PAGES.map(({ title, path }, index) => ({
+                    id: index + 1, name: title, path,
+                })),
 			},
 			{
 				id: 14,

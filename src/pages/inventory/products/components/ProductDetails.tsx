@@ -13,6 +13,21 @@ interface Product {
     firstCategoryName: string;
     secondCategoryName: string;
     price: number;
+    sellingPrice?: number;
+    pricing?: {
+        currency: string;
+        originalPrice: number;
+        productDiscountAmount: number;
+        priceAfterProductDiscount: number;
+        megaDiscountAmount: number;
+        sellingPrice: number;
+        totalSavings: number;
+        effectiveDiscountPercent: number;
+        isMegaDiscountApplied: boolean;
+    };
+    estimatedGrossProfit?: number | null;
+    grossMarginPercent?: number | null;
+    isLoss?: boolean;
     cost: number;
     discountAmount: number;
     discountType: string;
@@ -98,6 +113,10 @@ const ProductDetails = () => {
     const availableSizes = getAvailableSizes();
 
     const calculateDiscountedPrice = () => {
+        const backendPrice = product.pricing?.sellingPrice ?? product.sellingPrice;
+        if (backendPrice !== undefined && backendPrice !== null && Number.isFinite(Number(backendPrice))) {
+            return Number(backendPrice);
+        }
         const price = Number(product.price) || 0;
         const discount = Number(product.discountAmount) || 0;
         if (discount <= 0) return price;
@@ -106,13 +125,28 @@ const ProductDetails = () => {
         if (typeLower.includes("percentage") || typeLower.includes("percent") || typeLower.includes("1")) {
             return price - (price * discount) / 100;
         } else if (typeLower.includes("fixed") || typeLower.includes("flat") || typeLower.includes("amount") || typeLower.includes("2")) {
-            return price - discount;
+            return Math.max(0, price - discount);
         }
         return price - (price * discount) / 100; // Default fallback
     };
 
     const discountedPrice = calculateDiscountedPrice();
-    const hasDiscount = Number(product.discountAmount) > 0;
+    const originalPrice = Number(product.pricing?.originalPrice ?? product.price) || 0;
+    const hasDiscount = discountedPrice < originalPrice;
+    const unitCost = product.cost && Number(product.cost) > 0 ? Number(product.cost) : 0;
+    const estGrossProfit =
+        product.estimatedGrossProfit !== undefined && product.estimatedGrossProfit !== null
+            ? Number(product.estimatedGrossProfit)
+            : unitCost > 0
+                ? discountedPrice - unitCost
+                : null;
+    const grossMarginPct =
+        product.grossMarginPercent !== undefined && product.grossMarginPercent !== null
+            ? Number(product.grossMarginPercent)
+            : estGrossProfit !== null && discountedPrice > 0
+                ? (estGrossProfit / discountedPrice) * 100
+                : null;
+    const isLoss = Boolean(product.isLoss) || (estGrossProfit !== null && estGrossProfit < 0);
 
     // Split summary by comma or newline
     const summaryItems = product.summary
@@ -224,15 +258,17 @@ const ProductDetails = () => {
                                 {hasDiscount ? (
                                     <>
                                         <span className="text-3xl font-black text-[var(--color-primary)]">
-                                            {discountedPrice.toFixed(2)}
+                                            ৳{discountedPrice.toFixed(2)}
                                         </span>
                                         <span className="text-lg font-bold text-gray-400 line-through">
-                                            {Number(product.price).toFixed(2)}
+                                            ৳{originalPrice.toFixed(2)}
                                         </span>
                                         <span className="bg-red-50 text-red-600 text-xs font-extrabold px-2.5 py-1 rounded-md border border-red-100">
-                                             {product.discountType?.toLowerCase().includes("percentage") || product.discountType?.toLowerCase().includes("percent") || product.discountType?.toLowerCase().includes("1")
-                                                 ? `${product.discountAmount}% OFF`
-                                                 : `${product.discountAmount} OFF`}
+                                             {product.pricing?.effectiveDiscountPercent
+                                                 ? `${product.pricing.effectiveDiscountPercent}% OFF`
+                                                 : product.discountType?.toLowerCase().includes("percentage") || product.discountType?.toLowerCase().includes("percent") || product.discountType?.toLowerCase().includes("1")
+                                                     ? `${product.discountAmount}% OFF`
+                                                     : `-৳${product.discountAmount}`}
                                          </span>
                                     </>
                                 ) : (
@@ -250,13 +286,15 @@ const ProductDetails = () => {
                                         {product.cost && Number(product.cost) > 0 ? `৳${Number(product.cost).toFixed(2)}` : 'Not Set'}
                                     </span>
                                 </div>
-                                {product.cost && Number(product.cost) > 0 && (
+                                {estGrossProfit !== null && (
                                     <>
                                         <div className="h-6 w-px bg-gray-300"></div>
                                         <div>
-                                            <span className="text-gray-500 block">Est. Unit Profit:</span>
-                                            <span className="font-bold text-emerald-600 text-sm">
-                                                ৳{(Number(product.price) - Number(product.cost)).toFixed(2)} ({(((Number(product.price) - Number(product.cost)) / Number(product.price)) * 100).toFixed(1)}%)
+                                            <span className="text-gray-500 block">Est. Unit Profit (After Discount):</span>
+                                            <span className={`font-bold text-sm ${isLoss ? 'text-red-600' : 'text-emerald-600'}`}>
+                                                ৳{estGrossProfit.toFixed(2)}
+                                                {grossMarginPct !== null ? ` (${grossMarginPct.toFixed(1)}%)` : ''}
+                                                {isLoss ? ' · LOSS' : ''}
                                             </span>
                                         </div>
                                     </>

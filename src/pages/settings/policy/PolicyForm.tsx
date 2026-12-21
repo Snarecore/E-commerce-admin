@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import CmsSkeleton from "../../../components/skeleton/CmsSkeleton";
 import TextEditor from "../../../components/Editor/TextEditor";
 import { useAPI } from "../../../hooks/useApi";
-import { extractCmsData } from "../../../utils/cms-utils";
 import { PolicyPageConfig } from "./policy-pages";
 
 interface PolicyFields {
@@ -24,18 +23,23 @@ const PolicyForm = ({ policy }: { policy: PolicyPageConfig }) => {
     const [fieldValues, setFieldValues] = useState<PolicyFields>(EMPTY_FIELDS);
     const [isSaving, setIsSaving] = useState(false);
 
-    const { data: saved, isLoading } = useQuery({
+    const { data: saved, isLoading, isError, refetch } = useQuery({
         queryKey: [policy.queryKey],
         queryFn: async () => {
-            const data = extractCmsData<Partial<PolicyFields>>(await fetchData({ apiUrl: policy.apiUrl }));
-            // Only the editable fields are kept, so ids/timestamps are never posted back.
-            return { title: data?.title || "", description: data?.description || "" };
+            const data = await fetchData({ apiUrl: policy.apiUrl });
+            if (data === null) return { title: policy.title, description: "" };
+            if (data?.slug !== policy.slug || typeof data.title !== "string" || typeof data.description !== "string") {
+                throw new Error("Unable to load this policy.");
+            }
+            return { title: data.title as string, description: data.description as string };
         },
-        staleTime: 0,
+        retry: false,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
     });
 
     useEffect(() => {
-        setFieldValues(saved ?? EMPTY_FIELDS);
+        if (saved) setFieldValues(saved);
     }, [saved]);
 
     const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -63,6 +67,13 @@ const PolicyForm = ({ policy }: { policy: PolicyPageConfig }) => {
 
     if (isLoading) return <CmsSkeleton />;
 
+    if (isError) return (
+        <div role="alert" className="p-4">
+            Could not load {policy.title}.{" "}
+            <button type="button" className="underline" onClick={() => void refetch()}>Retry</button>
+        </div>
+    );
+
     const titleInputId = `${policy.queryKey}-title`;
 
     return (
@@ -76,6 +87,7 @@ const PolicyForm = ({ policy }: { policy: PolicyPageConfig }) => {
                         id={titleInputId}
                         type="text"
                         name="title"
+                        maxLength={255}
                         value={fieldValues.title}
                         onChange={handleChange}
                         className="w-full p-2 border border-gray-300 rounded-md focus:ring-[var(--color-primary)] focus:outline-none"
@@ -85,6 +97,7 @@ const PolicyForm = ({ policy }: { policy: PolicyPageConfig }) => {
             </div>
             <div className="grid grid-cols-1 gap-3 mb-5">
                 <TextEditor
+                    maxWords={null}
                     value={fieldValues.description}
                     onChange={(value) => setFieldValues((prev) => ({ ...prev, description: value }))}
                 />
@@ -102,7 +115,7 @@ const PolicyForm = ({ policy }: { policy: PolicyPageConfig }) => {
                 <button
                     type="button"
                     onClick={handleSubmit}
-                    disabled={isSaving}
+                    disabled={isSaving || !fieldValues.title.trim() || !fieldValues.description.replace(/<[^>]*>|&nbsp;/gi, "").trim()}
                     className="px-4 py-2 bg-[var(--color-primary)] text-white rounded-md hover:bg-[var(--color-primary-hover)] disabled:opacity-60 cursor-pointer"
                 >
                     {isSaving ? "Saving..." : "Save"}

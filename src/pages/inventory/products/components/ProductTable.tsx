@@ -362,12 +362,19 @@ const ProductsTable = ({
 									<td className="px-4 py-2.5 text-[var(--ui-text-muted)] whitespace-nowrap">{data.sku}</td>
 									<td className="px-4 py-2.5 whitespace-nowrap">
 										{(() => {
-											const basePrice = Number(data.price) || 0;
+											const pricing = (data as any).pricing;
+											const basePrice = Number(pricing?.originalPrice ?? data.price) || 0;
+											const backendSalePrice =
+												pricing?.sellingPrice !== undefined && pricing?.sellingPrice !== null
+													? Number(pricing.sellingPrice)
+													: (data as any).sellingPrice !== undefined && (data as any).sellingPrice !== null
+														? Number((data as any).sellingPrice)
+														: NaN;
 											const dAmount = Number((data as any).discountAmount) || 0;
 											const dType = String((data as any).discountType || "").toUpperCase();
-											let salePrice = basePrice;
+											let salePrice = Number.isFinite(backendSalePrice) ? backendSalePrice : basePrice;
 
-											if (dAmount > 0) {
+											if (!Number.isFinite(backendSalePrice) && dAmount > 0) {
 												if (dType === "PERCENT" || dType.includes("PERCENTAGE")) {
 													salePrice = basePrice - (basePrice * dAmount) / 100;
 												} else if (dType === "FLAT" || dType.includes("FIXED") || dType.includes("AMOUNT")) {
@@ -376,13 +383,20 @@ const ProductsTable = ({
 												salePrice = Math.round((salePrice + Number.EPSILON) * 100) / 100;
 											}
 
-											if (dAmount > 0 && salePrice < basePrice) {
+											const hasDiscount = salePrice < basePrice;
+											const effectivePct = pricing?.effectiveDiscountPercent;
+
+											if (hasDiscount) {
 												return (
 													<div className="flex items-center gap-1.5">
 														<span className="font-semibold text-[var(--ui-text)]">৳{salePrice.toFixed(2)}</span>
 														<span className="text-xs text-[var(--ui-text-muted)] line-through">৳{basePrice}</span>
 														<span className="text-[10px] bg-red-500/15 text-red-400 font-bold px-1 rounded">
-															{dType.includes("PERCENT") ? `${dAmount}% OFF` : `-৳${dAmount}`}
+															{effectivePct !== undefined && effectivePct > 0
+																? `${effectivePct}% OFF`
+																: dType.includes("PERCENT")
+																	? `${dAmount}% OFF`
+																	: `-৳${dAmount}`}
 														</span>
 													</div>
 												);
